@@ -355,6 +355,39 @@ describe("CLI output that is printed after a failure", () => {
     expect(redact(raw, "orchard-profile")).toBe(clean);
   });
 
+  // Each of these was taken for an email address or the profile name.
+  it.each([
+    "No matching version found for zod@4.3.6.",
+    "npm error @databricks/appkit@0.84.0",
+    "react@19.0.0-rc.1 and react-dom@18.x",
+    "vite@npm:rolldown-vite@7.1.14",
+    "devDependencies of a dev-server in my_dev_folder",
+  ])("leaves %j alone", (line) => {
+    expect(redact(line, "dev")).toBe(line);
+  });
+
+  it.each([
+    ["profile dev is invalid", "dev", "profile <profile> is invalid"],
+    [
+      "--profile=dev, [dev] or 'dev'.",
+      "dev",
+      "--profile=<profile>, [<profile>] or '<profile>'.",
+    ],
+    [
+      "profile a.b (x) gone, not aXb",
+      "a.b (x)",
+      "profile <profile> gone, not aXb",
+    ],
+    [
+      "mail ada@163.com or a.b+c@sub.example.co.uk",
+      "dev",
+      "mail <user> or <user>",
+    ],
+    ["user ada@10.0.0.1 denied", "dev", "user <user> denied"],
+  ])("%j is redacted with profile %j", (raw, profile, clean) => {
+    expect(redact(raw, profile)).toBe(clean);
+  });
+
   it("keeps what explains the failure", () => {
     const line = "npm error ENOTFOUND registry.npmjs.org 01f20228ccb81858";
     expect(redact(line, undefined)).toBe(line);
