@@ -202,9 +202,9 @@ Uploaded to the app's own folder under your workspace user.
   "appState": "RUNNING",
   "computeState": "ACTIVE",
   "deploymentState": "SUCCEEDED",
-  "deploymentId": "01f20228ef6517ce93779d281b191c82",
-  "updateTime": "2026-12-27T19:09:01Z",
-  "checkedAt": "2026-12-27T19:09:07.687Z"
+  "deploymentId": "01f202293840129394871f69511eee6c",
+  "updateTime": "2026-12-27T19:11:03Z",
+  "checkedAt": "2026-12-27T19:11:04.264Z"
 }
 
 harvest-board is running.
