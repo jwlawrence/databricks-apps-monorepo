@@ -17,7 +17,7 @@ spec in GitHub issue #1.
 | `packages/data`      | `@orchard/data`: hard-coded rows, no data services.        |
 | `packages/ui`        | `@orchard/ui`: shared theme, header and sortable table.    |
 | `.github/workflows`  | CI: `pnpm run check` on pull requests and `main`.          |
-| `scripts/`           | Behind `pnpm run build:app` and `pnpm run deploy:app`.     |
+| `scripts/`           | Behind the `build:app`, `deploy:app` and check commands.   |
 | `tests/`             | Tests of the folder and the deploy command's logic.        |
 | `build/apps/<name>`  | The deployable app folders (generated, gitignored).        |
 
@@ -26,7 +26,7 @@ no build step of their own; each app's build compiles them in.
 
 `@orchard/ui` exports `AppHeader` (prop: `title`) and `theme.css`, which an app
 imports after `@databricks/appkit-ui/styles.css`. The theme's color token is
-`--orchard-brand` (`#1f6f5c`, in `packages/ui/src/theme.css`). It colors the
+`--orchard-brand` (`#9a3412`, in `packages/ui/src/theme.css`). It colors the
 header and tints the page, in light and dark mode. Write its value as six
 lowercase hex digits that a CSS minifier cannot shorten (not `#aabbcc` or
 `#ff0000`), because the tests look for that text in the built styles. React and AppKit's UI library
@@ -41,8 +41,9 @@ pnpm install   # also installs the git pre-commit hook
 ```
 
 The checks need no Databricks account. Running an app does: sign in with the
-Databricks CLI (`databricks auth login`), then create `apps/harvest-board/.env`
-(gitignored) containing:
+Databricks CLI (`databricks auth login`), then create a gitignored `.env` in the
+app you want to run (`apps/harvest-board/.env` or `apps/cider-tally/.env`)
+containing:
 
 ```sh
 DATABRICKS_CONFIG_PROFILE=<profile>
@@ -74,9 +75,10 @@ That test run also empties `build/apps`.
 
 To build one app and deploy it (needs a signed-in Databricks CLI):
 
-| Command                      | What it does                                             |
-| ---------------------------- | -------------------------------------------------------- |
-| `pnpm run deploy:app <name>` | Build, upload and deploy one app. [Details](#deploying). |
+| Command                                  | What it does                                                                                             |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `pnpm run deploy:app <name>`             | Build, upload and deploy one app. [Details](#deploying).                                                 |
+| `pnpm run check:deploy-isolation <name>` | The same deploy, plus a check that no other app changed. [Details](#checking-that-deploys-are-separate). |
 
 To run app 1, which serves <http://localhost:8000>:
 
@@ -160,6 +162,21 @@ It touches no other app. The lines it prints itself leave out the profile, host,
 user and app URL. The build output above them names local file paths, so trim it
 before pasting. On Free Edition an app stops 24 hours after it was deployed.
 
+### Checking that deploys are separate
+
+```sh
+pnpm run check:deploy-isolation harvest-board
+```
+
+It takes the same `--profile` or `DATABRICKS_CONFIG_PROFILE` as `deploy:app`.
+It reads every other app in `apps/` with `databricks apps list`, deploys the
+named one with `deploy:app`, reads them again and prints each active deployment
+id and update time, before and after. It exits with an error if another app's
+differ or if the deploy failed. If another app has no active deployment there is
+nothing to compare, so it deploys nothing and exits with an error.
+
+It compares those two fields only.
+
 ## Agent test tooling
 
 For the fourth pass/fail point: does a coding agent reuse the shared packages?
@@ -210,8 +227,208 @@ cannot see:
 ## Findings
 
 Observed on December 27, 2026 with Databricks CLI 1.33.0, AppKit (`appkit` and
-`appkit-ui`) 0.84.0, pnpm 12.19.0 and Node.js 26.13.1, on macOS. App 1 is
+`appkit-ui`) 0.84.0, pnpm 12.19.0 and Node.js 26.13.1, on macOS. Both apps are
 deployed on Free Edition.
+
+### Point 2: is each app built and deployed as its own Databricks App?
+
+**Pass.** `harvest-board` and `cider-tally` are two Databricks Apps, each
+deployed from its own built folder with `deploy:app`, and both reached
+`RUNNING`. No Free Edition blocker came up. The tests of the deployable app
+folder cover the build half (shared code compiled in, installs outside the
+repo). Output of `pnpm run deploy:app cider-tally`, the run that created it:
+
+```
+{
+  "app": "cider-tally",
+  "appState": "RUNNING",
+  "computeState": "ACTIVE",
+  "deploymentState": "SUCCEEDED",
+  "deploymentId": "01f2022b51c01219b3347ff5b7d4f3f0",
+  "updateTime": "2026-12-27T19:26:53Z",
+  "checkedAt": "2026-12-27T19:26:59.353Z"
+}
+```
+
+### Point 3: does one shared change reach both apps, with separate deploys?
+
+**Separate deploys: pass. The new color seen in both running apps: not yet
+confirmed by eye.**
+
+`--orchard-brand` in `packages/ui/src/theme.css` was changed once, from
+`#1f6f5c` to `#9a3412`, and each app was then redeployed on its own. After each
+redeploy, that app's built CSS in `build/apps/<name>/client/dist` held
+`--orchard-brand:#9a3412` and not the old value. That is the folder that was
+uploaded; the pages sit behind workspace sign-in and have not been looked at.
+The owner still has to confirm the color in both apps in a signed-in browser.
+
+In all four runs of `check:deploy-isolation` below, the other app's active
+deployment id and update time (`active_deployment.update_time`) were the same
+before and after, while the deployed app's changed. The first two were run before the color change and the last two
+after it. All on December 27, 2026, in this order.
+
+<details>
+<summary>Before the color change: deploy harvest-board</summary>
+
+```
+{
+  "deployed": {
+    "app": "harvest-board",
+    "succeeded": true,
+    "before": {
+      "deploymentId": "01f202293840129394871f69511eee6c",
+      "updateTime": "2026-12-27T19:11:03Z"
+    },
+    "after": {
+      "deploymentId": "01f2022b85f111c793a18c790e828c2e",
+      "updateTime": "2026-12-27T19:27:32Z"
+    }
+  },
+  "others": [
+    {
+      "app": "cider-tally",
+      "unchanged": true,
+      "before": {
+        "deploymentId": "01f2022b51c01219b3347ff5b7d4f3f0",
+        "updateTime": "2026-12-27T19:26:53Z"
+      },
+      "after": {
+        "deploymentId": "01f2022b51c01219b3347ff5b7d4f3f0",
+        "updateTime": "2026-12-27T19:26:53Z"
+      }
+    }
+  ],
+  "readBeforeAt": "2026-12-27T19:27:09.156Z",
+  "readAfterAt": "2026-12-27T19:27:33.603Z"
+}
+
+harvest-board was deployed. Unchanged: cider-tally.
+```
+
+</details>
+
+<details>
+<summary>Before the color change: deploy cider-tally</summary>
+
+```
+{
+  "deployed": {
+    "app": "cider-tally",
+    "succeeded": true,
+    "before": {
+      "deploymentId": "01f2022b51c01219b3347ff5b7d4f3f0",
+      "updateTime": "2026-12-27T19:26:53Z"
+    },
+    "after": {
+      "deploymentId": "01f2022b95521cbfb4e2faad276a0aa2",
+      "updateTime": "2026-12-27T19:27:58Z"
+    }
+  },
+  "others": [
+    {
+      "app": "harvest-board",
+      "unchanged": true,
+      "before": {
+        "deploymentId": "01f2022b85f111c793a18c790e828c2e",
+        "updateTime": "2026-12-27T19:27:32Z"
+      },
+      "after": {
+        "deploymentId": "01f2022b85f111c793a18c790e828c2e",
+        "updateTime": "2026-12-27T19:27:32Z"
+      }
+    }
+  ],
+  "readBeforeAt": "2026-12-27T19:27:35.725Z",
+  "readAfterAt": "2026-12-27T19:28:00.612Z"
+}
+
+cider-tally was deployed. Unchanged: harvest-board.
+```
+
+</details>
+
+<details>
+<summary>After the color change: deploy harvest-board only</summary>
+
+```
+{
+  "deployed": {
+    "app": "harvest-board",
+    "succeeded": true,
+    "before": {
+      "deploymentId": "01f2022b85f111c793a18c790e828c2e",
+      "updateTime": "2026-12-27T19:27:32Z"
+    },
+    "after": {
+      "deploymentId": "01f2022bbad31b3da08831044edf53ee",
+      "updateTime": "2026-12-27T19:29:01Z"
+    }
+  },
+  "others": [
+    {
+      "app": "cider-tally",
+      "unchanged": true,
+      "before": {
+        "deploymentId": "01f2022b95521cbfb4e2faad276a0aa2",
+        "updateTime": "2026-12-27T19:27:58Z"
+      },
+      "after": {
+        "deploymentId": "01f2022b95521cbfb4e2faad276a0aa2",
+        "updateTime": "2026-12-27T19:27:58Z"
+      }
+    }
+  ],
+  "readBeforeAt": "2026-12-27T19:28:38.185Z",
+  "readAfterAt": "2026-12-27T19:29:02.593Z"
+}
+
+harvest-board was deployed. Unchanged: cider-tally.
+```
+
+</details>
+
+<details>
+<summary>After the color change: deploy cider-tally only</summary>
+
+```
+{
+  "deployed": {
+    "app": "cider-tally",
+    "succeeded": true,
+    "before": {
+      "deploymentId": "01f2022b95521cbfb4e2faad276a0aa2",
+      "updateTime": "2026-12-27T19:27:58Z"
+    },
+    "after": {
+      "deploymentId": "01f2022bcb4913cea501cbff338fe4ad",
+      "updateTime": "2026-12-27T19:29:28Z"
+    }
+  },
+  "others": [
+    {
+      "app": "harvest-board",
+      "unchanged": true,
+      "before": {
+        "deploymentId": "01f2022bbad31b3da08831044edf53ee",
+        "updateTime": "2026-12-27T19:29:01Z"
+      },
+      "after": {
+        "deploymentId": "01f2022bbad31b3da08831044edf53ee",
+        "updateTime": "2026-12-27T19:29:01Z"
+      }
+    }
+  ],
+  "readBeforeAt": "2026-12-27T19:29:06.218Z",
+  "readAfterAt": "2026-12-27T19:29:29.871Z"
+}
+
+cider-tally was deployed. Unchanged: harvest-board.
+```
+
+</details>
+
+Free Edition documents that an app stops 24 hours after a deploy, which would be
+from about 19:29 UTC on December 28 for these two. The stop was not observed.
 
 ### Can install-on-deploy reach the npm registry on Free Edition?
 

@@ -67,3 +67,33 @@ export function redact(text: string, profile: string | undefined): string {
     .replace(/\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi, "<id>")
     .replace(/\b\d{12,}\b/g, "<id>");
 }
+
+/** An app's active deployment, as far as it can be read. */
+export function activeDeployment(app: AppInfo | undefined) {
+  const active = app?.active_deployment;
+  return {
+    deploymentId: active?.deployment_id,
+    updateTime: active?.update_time,
+  };
+}
+
+/**
+ * Whether an app's active deployment is the same after as before. An app that
+ * is missing or has no active deployment proves nothing, so it does not count.
+ */
+export function compareDeployment(
+  before: AppInfo | undefined,
+  after: AppInfo | undefined,
+) {
+  const was = activeDeployment(before);
+  const is = activeDeployment(after);
+  return {
+    unchanged:
+      was.deploymentId !== undefined &&
+      was.updateTime !== undefined &&
+      was.deploymentId === is.deploymentId &&
+      was.updateTime === is.updateTime,
+    before: was,
+    after: is,
+  };
+}
