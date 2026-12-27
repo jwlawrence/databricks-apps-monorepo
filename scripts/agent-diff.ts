@@ -29,8 +29,9 @@ const APPKIT_TABLE = /^(Data)?Table($|[A-Z])/;
 /**
  * What an app may newly import besides its own files and Node's modules. A list
  * of what is allowed, not of what is banned, so an unforeseen UI library fails.
+ * The lint rule in `biome.json` repeats it, and a test keeps the two the same.
  */
-const ALLOWED_PACKAGES = new Set([
+export const ALLOWED_PACKAGES = new Set([
   APPKIT_UI,
   "@databricks/appkit",
   "@databricks/sdk-experimental",
