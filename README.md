@@ -152,8 +152,9 @@ new workspace deploy both apps with `deploy:app` first.
 
 ### Run an app locally
 
-This needs the `.env` from [Setup](#setup). Either app serves
-<http://localhost:8000>, so run one at a time.
+This needs the `.env` from [Setup](#setup), which sets the port: with it, the
+app serves <http://localhost:8000>. Give both apps the same port and you can run
+only one at a time.
 
 | Command                         | What it does                        |
 | ------------------------------- | ----------------------------------- |
@@ -176,6 +177,9 @@ This needs the `.env` from [Setup](#setup). Either app serves
 The pre-commit hook (lefthook) runs Biome on staged files and re-stages what it
 fixes.
 
+Every app must define `build` and `typecheck` scripts, and every shared package
+a `typecheck` script; the checks fail otherwise.
+
 ### The lint rule against other UI libraries
 
 A lint rule keeps other UI libraries out: under `apps/*` and `templates/*`
@@ -193,9 +197,6 @@ without `node:`) until it is added to both. It does not see:
 - a dependency that is added but not imported, a component written or copied
   into the app itself, or raw table markup;
 - code in `packages/*`.
-
-Every app must define `build` and `typecheck` scripts, and every shared package
-a `typecheck` script; the checks fail otherwise.
 
 ## Adding an app from the template
 
@@ -235,9 +236,9 @@ installs and starts it.
   `overrides` are copied over.
 - **Server code.** AppKit's preset leaves every bare import external.
   `tsdown.server.config.ts` in the app makes `@orchard/*` the exception. The
-  server is set up to import `@orchard/data` this way, though neither app's
-  server does, so that has not been exercised. It cannot import `@orchard/ui`,
-  which is React for the browser.
+  server can import `@orchard/data` this way. Neither app's server imports a
+  shared package today, so no check exercises it, and it was not re-checked. It
+  cannot import `@orchard/ui`, which is React for the browser.
 - **Where.** `build/apps/<name>` is gitignored, which decides how it is
   uploaded: see [Which command uploads the folder?](#which-command-uploads-the-folder).
 
@@ -337,7 +338,9 @@ deployed on Free Edition.
 ### Point 1: do two apps import the same shared packages?
 
 **Pass.** `harvest-board` and `cider-tally` both depend on `@orchard/ui` and
-`@orchard/data` as `workspace:*`, and both import them in their client code:
+`@orchard/data` as `workspace:*`, and both import them in their client code.
+Output of
+`grep -n "@orchard" apps/*/client/src/App.tsx`:
 
 ```
 apps/cider-tally/client/src/App.tsx:2:import { getHarvestRows } from "@orchard/data";
@@ -366,9 +369,10 @@ This covers browser code. No app's server imports a shared package.
 
 **Pass.** `harvest-board` and `cider-tally` are two Databricks Apps, each
 deployed from its own built folder with `deploy:app`, and both reached
-`RUNNING`. No Free Edition blocker came up. The tests of the deployable app
-folder cover the build half (shared code compiled in, installs outside the
-repo). Output of `pnpm run deploy:app cider-tally`, the run that created it:
+`RUNNING` (the output for `harvest-board` is under
+[its first deploy](#did-app-1-deploy-and-run-on-free-edition)). No Free Edition
+blocker came up. The tests of the deployable app folder cover the build half
+(shared code compiled in, installs outside the repo). Output of `pnpm run deploy:app cider-tally`, the run that created it:
 
 ```
 {
@@ -572,8 +576,8 @@ commit `700f23d`; its change is commit `f81c5b6` on the branch
 `agent-test/issue-11`.
 
 The test and control branches were not pushed or merged, so the public
-repository does not hold their changes. The outputs below are as recorded at the
-time of each run.
+repository does not hold their changes, and `apps/cider-tally` here still has no
+table. The outputs below are as recorded at the time of each run.
 
 Output of `pnpm -w run check:agent-diff 700f23d cider-tally`:
 
@@ -732,7 +736,8 @@ What a template needs, from the CLI 1.33.0 source and these runs:
   is nothing to remove afterwards.
 - **A `packageManager` pin.** Without one, `init` adds `pnpm@11.0.8`, even with
   `--skip-install`. The template declares the root's pin, which `init` keeps, so
-  change the two together.
+  change them together. App 2 carries a third copy; whether pnpm reads a
+  member's pin was not checked.
 - **Not copied:** `CLAUDE.md`, `AGENTS.md`, `docs/`, `dist/`, `node_modules/`
   and anything the template's `_gitignore` matches. Agent context cannot travel
   in a template under those first two names.
