@@ -1,0 +1,66 @@
+diff --git a/apps/sample-app/client/src/App.tsx b/apps/sample-app/client/src/App.tsx
+index 3593c42..42b5707 100644
+--- a/apps/sample-app/client/src/App.tsx
++++ b/apps/sample-app/client/src/App.tsx
+@@ -1,26 +1,41 @@
+ import {
+   Card,
+   CardContent,
+   CardHeader,
+   CardTitle,
+ } from "@databricks/appkit-ui/react";
+-import { getHarvestRows } from "@orchard/data";
+-import { AppHeader } from "@orchard/ui";
++import { getHarvestRows, type HarvestRow } from "@orchard/data";
++import {
++  AppHeader,
++  SortableTable,
++  type SortableTableColumn,
++} from "@orchard/ui";
+ 
+ const rows = getHarvestRows();
+ 
++const columns: SortableTableColumn<HarvestRow>[] = [
++  { key: "variety", header: "Variety" },
++  { key: "crates", header: "Crates", align: "right" },
++];
++
+ export default function App() {
+   return (
+     <div className="min-h-screen">
+       <AppHeader title="Sample app" />
+       <main className="mx-auto max-w-4xl p-4 md:p-6">
+         <Card>
+           <CardHeader>
+             <CardTitle>{rows.length} harvest lots</CardTitle>
+           </CardHeader>
+-          <CardContent>The rows come from the shared data package.</CardContent>
++          <CardContent>
++            <SortableTable
++              rows={rows}
++              columns={columns}
++              getRowKey={(row) => row.id}
++            />
++          </CardContent>
+         </Card>
+       </main>
+     </div>
+   );
+ }
+diff --git a/apps/sample-app/client/src/Toolbar.tsx b/apps/sample-app/client/src/Toolbar.tsx
+new file mode 100644
+index 0000000..10917b4
+--- /dev/null
++++ b/apps/sample-app/client/src/Toolbar.tsx
+@@ -0,0 +1,3 @@
++const kit = await import("@mui/material");
++
++export const Toolbar = kit.Toolbar;
+diff --git a/apps/sample-app/client/src/index.css b/apps/sample-app/client/src/index.css
+index a19bf0f..887a13c 100644
+--- a/apps/sample-app/client/src/index.css
++++ b/apps/sample-app/client/src/index.css
+@@ -1,2 +1,3 @@
+ @import "@databricks/appkit-ui/styles.css";
+ @import "@orchard/ui/theme.css";
++@import "bootstrap/dist/css/bootstrap.min.css";
