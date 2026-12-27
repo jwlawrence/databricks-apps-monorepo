@@ -1,0 +1,13 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Dependencies allowed to run install scripts. pnpm blocks all others.
+allowBuilds:
+  lefthook: true
+
+# `pnpm -r run` fails if a selected project lacks one of these scripts, so no
+# app can skip the type check or the production build by accident.
+requiredScripts:
+  - build
+  - typecheck

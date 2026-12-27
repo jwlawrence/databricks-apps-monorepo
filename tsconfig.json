@@ -1,0 +1,8 @@
+{
+  // Root-level files only. Apps and packages type-check themselves.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["*.ts", "scripts/**/*.ts", "tests/**/*.ts"]
+}
