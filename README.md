@@ -16,6 +16,7 @@ spec in GitHub issue #1.
 | `packages/*`         | Shared packages the apps import.                           |
 | `packages/data`      | `@orchard/data`: hard-coded rows, no data services.        |
 | `packages/ui`        | `@orchard/ui`: shared theme, header and sortable table.    |
+| `.github/workflows`  | CI: `pnpm run check` on pull requests and `main`.          |
 | `scripts/`           | Behind `pnpm run build:app` and `pnpm run deploy:app`.     |
 | `tests/`             | Tests of the folder and the deploy command's logic.        |
 | `build/apps/<name>`  | The deployable app folders (generated, gitignored).        |
@@ -427,3 +428,23 @@ With `--skip-install`, `appkit setup --write` does not run, so app 2 has no
 
 The template is a second copy of app 1's scaffolding. Nothing keeps the two in
 step, and the template is only type-checked and tested through apps made from it.
+
+### Can GitHub Actions sign in on Free Edition?
+
+Not tried, and going by the docs, not with workload identity federation. No
+workflow here signs in or deploys. The following is from the Databricks docs as
+read on December 27, 2026, not observed:
+
+- The documented sign-in without a stored secret is a service principal with a
+  [federation policy](https://docs.databricks.com/aws/en/dev-tools/auth/oauth-federation-policy)
+  for [GitHub Actions](https://docs.databricks.com/aws/en/dev-tools/auth/provider-github).
+- Only account admins can create that policy, in the account console or through
+  the account CLI or API.
+- [Free Edition](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations)
+  has "No access to the account console or account-level APIs."
+
+So the blocker is the policy. The docs say workspace admins can
+[add a service principal](https://docs.databricks.com/aws/en/admin/users-groups/manage-service-principals)
+and [create an OAuth secret](https://docs.databricks.com/aws/en/dev-tools/auth/oauth-m2m)
+for it, which would mean storing a secret in GitHub. Neither that nor a trial
+account has been tried.
