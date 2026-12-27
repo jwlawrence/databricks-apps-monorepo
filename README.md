@@ -16,8 +16,8 @@ spec in GitHub issue #1.
 | `packages/*`         | Shared packages the apps import.                           |
 | `packages/data`      | `@orchard/data`: hard-coded rows, no data services.        |
 | `packages/ui`        | `@orchard/ui`: shared theme, header and sortable table.    |
-| `scripts/`           | `build-app.ts`, behind `pnpm run build:app`.               |
-| `tests/`             | Tests of the deployable app folder.                        |
+| `scripts/`           | Behind `pnpm run build:app` and `pnpm run deploy:app`.     |
+| `tests/`             | Tests of the folder and the deploy command's logic.        |
 | `build/apps/<name>`  | The deployable app folders (generated, gitignored).        |
 
 There is no task runner. Shared packages export TypeScript source, so they have
@@ -70,6 +70,12 @@ pnpm run build:app harvest-board
 
 The checks need the npm registry: one test installs the folder outside the repo.
 That test run also empties `build/apps`.
+
+To build one app and deploy it (needs a signed-in Databricks CLI):
+
+| Command                      | What it does                                             |
+| ---------------------------- | -------------------------------------------------------- |
+| `pnpm run deploy:app <name>` | Build, upload and deploy one app. [Details](#deploying). |
 
 To run app 1, which serves <http://localhost:8000>:
 
@@ -125,9 +131,33 @@ installs and starts it.
   `tsdown.server.config.ts` in the app makes `@orchard/*` the exception. The
   server can import `@orchard/data`; it cannot import `@orchard/ui`, which is
   React for the browser.
-- **Where.** `build/apps/<name>` is gitignored. Not yet verified, from reading
-  the CLI source: `databricks sync` skips gitignored files, so the upload would
-  use `databricks workspace import-dir` or pass `sync` explicit includes.
+- **Where.** `build/apps/<name>` is gitignored, which decides how it is
+  uploaded: see [Which command uploads the folder?](#which-command-uploads-the-folder).
+
+## Deploying
+
+```sh
+pnpm run deploy:app harvest-board --profile <profile>
+```
+
+`--profile` can be left out if `DATABRICKS_CONFIG_PROFILE` is set. The
+`databricks` command must be on `PATH`, signed in with `databricks auth login`.
+The command:
+
+1. Builds that app's deployable app folder (`build:app`).
+2. Empties the app's own workspace folder,
+   `/Workspace/Users/<user>/databricks-apps-monorepo/<name>`, and uploads the
+   deployable app folder to it.
+3. Creates the Databricks App `<name>` if it does not exist, or starts it if it
+   is stopped.
+4. Deploys that workspace folder as that app.
+5. Reads the app back and prints its state, active deployment id and update
+   time. It exits with an error unless this deployment is the active one,
+   succeeded, and the app is running.
+
+It touches no other app. The lines it prints itself leave out the profile, host,
+user and app URL. The build output above them names local file paths, so trim it
+before pasting. On Free Edition an app stops 24 hours after it was deployed.
 
 ## Agent test tooling
 
@@ -179,8 +209,77 @@ cannot see:
 ## Findings
 
 Observed on December 27, 2026 with Databricks CLI 1.33.0, AppKit (`appkit` and
-`appkit-ui`) 0.84.0, pnpm 12.19.0 and Node.js 26.13.1, on macOS. Nothing has
-been deployed yet.
+`appkit-ui`) 0.84.0, pnpm 12.19.0 and Node.js 26.13.1, on macOS. App 1 is
+deployed on Free Edition.
+
+### Can install-on-deploy reach the npm registry on Free Edition?
+
+Yes. The deployable app folder has no lockfile and no `build` script, and the
+platform installed its dependencies on the first deploy. From `databricks apps
+logs harvest-board` (excerpt):
+
+```
+2026-12-27T19:02:16Z [BUILD] [INFO] Running security scan on source
+added 463 packages, and audited 464 packages in 31s
+29 vulnerabilities (19 moderate, 10 high)
+npm notice New major version of npm available! 10.9.9 -> 12.2.3
+2026-12-27T19:03:08Z [APP] [appkit:server] Server running on http://0.0.0.0:8000
+2026-12-27T19:03:09Z [BUILD] [INFO] Deployment successful
+```
+
+The platform used npm 10.9.9. The logs name neither the Node.js version nor the
+registry URL that served the packages, so whether that is `registry.npmjs.org`
+itself or a mirror is not known. Redeploys of the same app printed `up to date,
+audited 464 packages` after 2 or 3 seconds, so the install step still ran but had
+nothing to add. The vulnerability count is npm's own audit of the installed
+dependencies; it has not been looked into.
+
+### Did app 1 deploy and run on Free Edition?
+
+Yes, on the first attempt, with no Free Edition blocker and no permissions to
+grant. Output of `pnpm run deploy:app harvest-board` on December 27, 2026:
+
+```
+> Uploading the deployable app folder
+Uploaded to the app's own folder under your workspace user.
+
+> Deploying harvest-board
+
+> Reading the app's state
+{
+  "app": "harvest-board",
+  "appState": "RUNNING",
+  "computeState": "ACTIVE",
+  "deploymentState": "SUCCEEDED",
+  "deploymentId": "01f202293840129394871f69511eee6c",
+  "updateTime": "2026-12-27T19:11:03Z",
+  "checkedAt": "2026-12-27T19:11:04.264Z"
+}
+
+harvest-board is running.
+```
+
+That run updated an existing app. The first run also printed `Creating the app
+harvest-board (this starts its compute)`. Starting a stopped app has not been
+exercised. The page itself sits behind workspace sign-in and has not been looked
+at by eye.
+
+The deployment mode is `SNAPSHOT`, and the logs show the platform downloading a
+copy of the folder from under the app's service principal. From that it should
+follow that changing the uploaded files later does not change the running app;
+that was not tried.
+
+### Which command uploads the folder?
+
+`databricks workspace import-dir <folder> <workspace path> --overwrite`. It
+ignores gitignore rules, and the built `.js`, `.css` and other files arrived with
+their names unchanged. It only adds and overwrites, so the deploy command deletes
+the app's workspace folder first; a stale file planted there was gone after the
+next deploy.
+
+`databricks sync` does not work here: a `--dry-run` from `build/apps/harvest-board`
+listed no files at all, while the same folder copied outside the repo listed all
+of them.
 
 ### Does AppKit ship a table component?
 

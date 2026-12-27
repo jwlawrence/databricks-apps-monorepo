@@ -1,0 +1,69 @@
+/** The decisions behind `deploy-app.ts` that need no workspace. */
+
+/**
+ * The folder one app is uploaded to. It is deleted before each upload, so both
+ * parts are checked to be a single, ordinary path segment.
+ */
+export function workspaceAppPath(userName: string, appName: string): string {
+  for (const part of [userName, appName]) {
+    if (!part || part.includes("/") || part === "." || part === "..") {
+      throw new Error(
+        "Refusing to build a workspace path from an empty or malformed name.",
+      );
+    }
+  }
+  return `/Workspace/Users/${userName}/databricks-apps-monorepo/${appName}`;
+}
+
+/** The fields of `databricks apps get -o json` that are read. */
+export interface AppInfo {
+  app_status?: { state?: string; message?: string };
+  compute_status?: { state?: string; message?: string };
+  active_deployment?: {
+    deployment_id?: string;
+    update_time?: string;
+    status?: { state?: string; message?: string };
+  };
+}
+
+/**
+ * What is safe to print about an app: no URL, user or path. It counts as
+ * running only if the deployment just made is the active one, so that an older
+ * deployment left running by a failed one does not pass.
+ */
+export function deploymentReport(
+  app: AppInfo,
+  deploymentId: string | undefined,
+) {
+  const active = app.active_deployment;
+  const report = {
+    appState: app.app_status?.state,
+    computeState: app.compute_status?.state,
+    deploymentState: active?.status?.state,
+    deploymentId: active?.deployment_id,
+    updateTime: active?.update_time,
+  };
+  return {
+    running:
+      deploymentId !== undefined &&
+      report.deploymentId === deploymentId &&
+      report.deploymentState === "SUCCEEDED" &&
+      report.appState === "RUNNING" &&
+      report.computeState === "ACTIVE",
+    ...report,
+  };
+}
+
+/** Takes what identifies the workspace or its user out of CLI output. */
+export function redact(text: string, profile: string | undefined): string {
+  return (profile ? text.replaceAll(profile, "<profile>") : text)
+    .replace(/https?:\/\/[^\s"']*databricks[^\s"']*/gi, "<url>")
+    .replace(/\/Workspace\/Users\/[^/\s"']+/g, "/Workspace/Users/<user>")
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "<user>")
+    .replace(
+      /[\w-]+(\.[\w-]+)*\.(databricks\.com|databricksapps\.com)/gi,
+      "<host>",
+    )
+    .replace(/\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi, "<id>")
+    .replace(/\b\d{12,}\b/g, "<id>");
+}
