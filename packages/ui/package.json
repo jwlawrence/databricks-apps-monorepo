@@ -1,0 +1,22 @@
+{
+  "name": "@orchard/ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./theme.css": "./src/theme.css"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@databricks/appkit-ui": "0.84.0",
+    "react": "^19.2.4"
+  },
+  "devDependencies": {
+    "@databricks/appkit-ui": "0.84.0",
+    "@types/react": "19.2.2",
+    "react": "19.2.4"
+  }
+}
