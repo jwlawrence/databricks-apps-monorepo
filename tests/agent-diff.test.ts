@@ -222,6 +222,26 @@ describe("pnpm run check:agent-diff <base-ref> <app>", () => {
     expect(status).toBe(1);
   });
 
+  it("counts a new workspace: package as a dependency", () => {
+    write(`${app}/client/src/App.tsx`, after);
+    write(
+      `${app}/package.json`,
+      manifest({ react: "19.2.4", "@orchard/ui": "workspace:*" }),
+    );
+    const { status, output } = check(base, "sample-app");
+    expect(output).toContain(`${app}/package.json adds @orchard/ui`);
+    expect(status).toBe(1);
+  });
+
+  it("allows a dependency to move to another block", () => {
+    write(`${app}/client/src/App.tsx`, after);
+    write(
+      `${app}/package.json`,
+      `${JSON.stringify({ name: "sample-app", devDependencies: { react: "19.2.4" } })}\n`,
+    );
+    expect(check(base, "sample-app").status).toBe(0);
+  });
+
   it("does not depend on the caller's git diff settings", () => {
     git("config", "diff.noprefix", "true");
     git("config", "diff.context", "0");

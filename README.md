@@ -139,6 +139,18 @@ Code picks up both from a session started in `apps/<name>`. **For the control
 run, remove exactly those two**: that section (from its heading to the end of the
 file) and that folder.
 
+Two things can undo the control:
+
+- Run it in a separate clone, or in the main checkout switched to the control
+  branch, not in a linked worktree. A worktree with no `.claude/skills` of its
+  own gets the main checkout's skills (Claude Code 2.1.277 and later).
+- Auto memory is shared by every worktree of a repo. Start the test session and
+  the control session with `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`.
+
+In the control session, `/context all` and `/skills` show that both are gone.
+
+Run the check from the repo root (from an app folder, `pnpm -w run …`):
+
 ```sh
 pnpm run check:agent-diff <base-ref> <app>
 ```
