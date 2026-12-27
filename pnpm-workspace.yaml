@@ -5,6 +5,23 @@ packages:
 # Dependencies allowed to run install scripts. pnpm blocks all others.
 allowBuilds:
   lefthook: true
+  # Needed by the AppKit apps.
+  "@ast-grep/napi": true
+  "@databricks/appkit": true
+  "@databricks/appkit-ui": true
+  esbuild: true
+  protobufjs: true
+
+# Version pins from the AppKit template. pnpm reads them only from this file, so
+# they apply to the whole workspace.
+overrides:
+  vite: npm:rolldown-vite@7.1.14
+  "@opentelemetry/core": 2.8.0
+  systeminformation: 5.31.7
+  fast-uri: 3.1.0
+  socks: 2.8.7
+  bare-path: 3.1.1
+  bare-url: 2.5.2
 
 # `pnpm -r run` fails if a selected project lacks one of these scripts, so no
 # app can skip the type check or the production build by accident.
