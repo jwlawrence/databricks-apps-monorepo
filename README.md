@@ -101,7 +101,8 @@ without `node:`) until it is added to both. It does not see:
 
 - `require("...")` (the `import x = require("...")` form is caught) or an
   `import()` of a template literal;
-- CSS `@import` and `@plugin`, so a stylesheet can still pull in a UI library;
+- CSS `@import` and `@plugin`, so a stylesheet can still pull in a UI library,
+  nor a `<link>` or `<script>` in `index.html` that loads one from a CDN;
 - a dependency that is added but not imported, a component written or copied
   into the app itself, or raw table markup;
 - code in `packages/*`.

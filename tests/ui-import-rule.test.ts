@@ -111,6 +111,10 @@ describe("an app may import", () => {
       "./near",
       "../../far",
       "@/lib/utils",
+      "~/lib/utils",
+      "#internal",
+      "#internal/deep",
+      "/favicon.svg",
       "node:path",
       "node:fs/promises",
     ];
@@ -125,12 +129,22 @@ it("leaves code outside the apps and templates alone", () => {
 });
 
 it("allows the same packages as the agent diff check", () => {
-  const config = JSON.parse(
-    readFileSync(path.join(repo, "biome.json"), "utf8"),
-  );
-  const group: string[] =
-    config.overrides[0].linter.rules.style.noRestrictedImports.options
-      .patterns[0].group;
+  const config: {
+    overrides: {
+      linter: {
+        rules: {
+          style: {
+            noRestrictedImports: {
+              options: { patterns: { group: string[] }[] };
+            };
+          };
+        };
+      };
+    }[];
+  } = JSON.parse(readFileSync(path.join(repo, "biome.json"), "utf8"));
+  const group =
+    config.overrides[0]?.linter.rules.style.noRestrictedImports.options
+      .patterns[0]?.group ?? [];
   const local = /^!(\.|\/|#|@\/|~\/|node:)/;
   const packages = group
     .filter((one) => one.startsWith("!") && !local.test(one))
