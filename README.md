@@ -252,15 +252,16 @@ repo). Output of `pnpm run deploy:app cider-tally`, the run that created it:
 
 ### Point 3: does one shared change reach both apps, with separate deploys?
 
-**Separate deploys: pass. The new color seen in both running apps: not yet
-confirmed by eye.**
+**Pass. Each app was deployed separately, and the new color was seen in both
+running apps.**
 
 `--orchard-brand` in `packages/ui/src/theme.css` was changed once, from
 `#1f6f5c` to `#9a3412`, and each app was then redeployed on its own. After each
 redeploy, that app's built CSS in `build/apps/<name>/client/dist` held
 `--orchard-brand:#9a3412` and not the old value. That is the folder that was
-uploaded; the pages sit behind workspace sign-in and have not been looked at.
-The owner still has to confirm the color in both apps in a signed-in browser.
+uploaded. The pages sit behind workspace sign-in, so the repo owner then opened
+both apps in a signed-in browser on December 27, 2026 and saw the new color in
+each.
 
 In all four runs of `check:deploy-isolation` below, the other app's active
 deployment id and update time (`active_deployment.update_time`) were the same
@@ -479,8 +480,8 @@ harvest-board is running.
 
 That run updated an existing app. The first run also printed `Creating the app
 harvest-board (this starts its compute)`. Starting a stopped app has not been
-exercised. The page itself sits behind workspace sign-in and has not been looked
-at by eye.
+exercised. The page itself sits behind workspace sign-in; it was looked at by
+eye later, under [point 3](#point-3-does-one-shared-change-reach-both-apps-with-separate-deploys).
 
 The deployment mode is `SNAPSHOT`, and the logs show the platform downloading a
 copy of the folder from under the app's service principal. From that it should
