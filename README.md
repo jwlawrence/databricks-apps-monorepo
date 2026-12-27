@@ -2,8 +2,8 @@
 
 A proof of concept: one pnpm monorepo as the home for several Databricks Apps,
 with shared packages for UI and data and each app deployed on its own. The
-[spec](../../issues/1) has the
-full plan.
+full plan is the
+spec in GitHub issue #1.
 
 ## Layout
 
