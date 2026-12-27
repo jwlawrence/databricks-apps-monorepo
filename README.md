@@ -181,9 +181,10 @@ npm notice New major version of npm available! 10.9.9 -> 12.2.3
 
 The platform used npm 10.9.9. The logs name neither the Node.js version nor the
 registry URL that served the packages, so whether that is `registry.npmjs.org`
-itself or a mirror is not known. The logs of the two later deploys show no
-"added packages" line. The vulnerability count is npm's own audit of the unpinned
-transitive dependencies; it has not been looked into.
+itself or a mirror is not known. Redeploys of the same app printed `up to date,
+audited 464 packages` after 2 or 3 seconds, so the install step still ran but had
+nothing to add. The vulnerability count is npm's own audit of the installed
+dependencies; it has not been looked into.
 
 ### Did app 1 deploy and run on Free Edition?
 
@@ -215,9 +216,10 @@ harvest-board (this starts its compute)`. Starting a stopped app has not been
 exercised. The page itself sits behind workspace sign-in and has not been looked
 at by eye.
 
-The deployment mode is `SNAPSHOT`: the platform copies the uploaded folder to a
-folder of the app's service principal and runs that copy, so changing the
-uploaded files later does not change the running app.
+The deployment mode is `SNAPSHOT`, and the logs show the platform downloading a
+copy of the folder from under the app's service principal. From that it should
+follow that changing the uploaded files later does not change the running app;
+that was not tried.
 
 ### Which command uploads the folder?
 
