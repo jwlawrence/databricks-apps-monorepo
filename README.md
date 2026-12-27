@@ -7,19 +7,29 @@ spec in GitHub issue #1.
 
 ## Layout
 
-| Path                 | Contents                                            |
-| -------------------- | --------------------------------------------------- |
-| `apps/*`             | One Databricks App each.                            |
-| `apps/harvest-board` | App 1: the default AppKit template, one page.       |
-| `packages/*`         | Shared packages the apps import.                    |
-| `packages/data`      | `@orchard/data`: hard-coded rows, no data services. |
+| Path                 | Contents                                                 |
+| -------------------- | -------------------------------------------------------- |
+| `apps/*`             | One Databricks App each.                                 |
+| `apps/harvest-board` | App 1: AppKit, one page with the shared header and data. |
+| `packages/*`         | Shared packages the apps import.                         |
+| `packages/data`      | `@orchard/data`: hard-coded rows, no data services.      |
+| `packages/ui`        | `@orchard/ui`: the shared theme and header.              |
+| `scripts/`           | `build-app.ts`, behind `pnpm run build:app`.             |
+| `tests/`             | Tests of the deployable app folder.                      |
+| `build/apps/<name>`  | The deployable app folders (generated, gitignored).      |
 
 There is no task runner. Shared packages export TypeScript source, so they have
-no build step of their own.
+no build step of their own; each app's build compiles them in.
+
+`@orchard/ui` exports `AppHeader` (prop: `title`) and `theme.css`, which an app
+imports after `@databricks/appkit-ui/styles.css`. The theme's color token is
+`--orchard-brand` (`#1f6f5c`, in `packages/ui/src/theme.css`). It colors the
+header and tints the page, in light and dark mode. React and AppKit's UI library
+are peer dependencies, so an app bundles one copy of each.
 
 ## Setup
 
-You need Node.js 22 or later and pnpm 12.19 or later.
+You need Node.js 22.18 or later and pnpm 12.19 or later.
 
 ```sh
 pnpm install   # also installs the git pre-commit hook
@@ -46,6 +56,16 @@ FLASK_RUN_HOST=localhost
 | `pnpm build:apps` | Production build of every app.                |
 | `pnpm format`     | Apply Biome's safe fixes.                     |
 
+To build one app's deployable app folder in `build/apps/<name>` (no Databricks
+credentials needed; no other app is built):
+
+```sh
+pnpm run build:app harvest-board
+```
+
+The checks need the npm registry: one test installs the folder outside the repo.
+That test run also empties `build/apps`.
+
 To run app 1, which serves <http://localhost:8000>:
 
 | Command                                 | What it does                        |
@@ -59,6 +79,31 @@ fixes.
 
 Every app must define `build` and `typecheck` scripts, and every shared package
 a `typecheck` script; the checks fail otherwise.
+
+## The deployable app folder
+
+What gets uploaded as one app's source. It is prebuilt, so the platform only
+installs and starts it.
+
+| In the folder  | Why                                                                                                    |
+| -------------- | ------------------------------------------------------------------------------------------------------ |
+| `dist/`        | Built server, with any `@orchard/*` it imports compiled in.                                            |
+| `client/dist/` | Built client, with the shared header, theme and data.                                                  |
+| `package.json` | The app's dependencies minus `workspace:` ones; only a `start` script, so the platform builds nothing. |
+| `app.yaml`     | The app's, with the command changed to `npm run start`.                                                |
+
+- **No lockfile.** Without `pnpm-lock.yaml` the platform runs `npm install`. A
+  frozen pnpm install would need a lockfile and pnpm settings of the folder's
+  own that match a platform pnpm version nobody has seen yet. The cost:
+  transitive dependencies are not pinned. Direct ones are exact, and the app's
+  `overrides` are copied over.
+- **Server code.** AppKit's preset leaves every bare import external.
+  `tsdown.server.config.ts` in the app makes `@orchard/*` the exception. The
+  server can import `@orchard/data`; it cannot import `@orchard/ui`, which is
+  React for the browser.
+- **Where.** `build/apps/<name>` is gitignored. `databricks sync` skips
+  gitignored files, so upload it with `databricks workspace import-dir` (or pass
+  `sync` explicit includes).
 
 ## Findings
 
@@ -91,6 +136,21 @@ generated `server.ts` only logs the error; `dev` keeps watching for changes.
 The production build and the template's example test (which uses
 `@databricks/appkit/testing`) do not start the app this way, and run without
 `.env`.
+
+So the tests of the deployable app folder cannot start it and fetch its page.
+They check the files, install the folder in a temporary directory, resolve every
+package the server imports, and run the `app.yaml` command as far as the
+authentication failure.
+
+### What did bundling the shared packages take?
+
+- Client: nothing extra for code. Vite compiles the workspace packages in.
+- Styles: Tailwind scans only the app, so `theme.css` has an `@source` line for
+  its own package.
+- Theme: AppKit 0.84.0 sets its dark colors with `:root:not(.light)`, which beats
+  a plain `:root` override. The shared theme therefore uses its own
+  `--orchard-brand` token and does not override AppKit's.
+- Server: the `tsdown` override described above.
 
 ### Does `databricks apps init` need a signed-in profile?
 

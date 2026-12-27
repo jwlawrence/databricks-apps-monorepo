@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit && pnpm -r run typecheck",
     "test": "vitest run",
     "build:apps": "pnpm --filter \"./apps/*\" run build",
-    "prepare": "lefthook install"
+    "prepare": "lefthook install",
+    "build:app": "node scripts/build-app.ts"
   }
 }

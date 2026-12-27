@@ -1,0 +1,22 @@
+/*
+ * The shared theme. An app imports this after AppKit's styles.
+ *
+ * --orchard-brand colors the header and tints the page in every app. AppKit
+ * never sets it, so one value holds in both light and dark mode.
+ */
+
+/* Tailwind scans only the app by itself; this adds this package's classes. */
+@source ".";
+
+:root {
+  --orchard-brand: #1f6f5c;
+  --orchard-brand-foreground: #ffffff;
+}
+
+body {
+  background-color: color-mix(
+    in srgb,
+    var(--orchard-brand) 12%,
+    var(--background)
+  );
+}
