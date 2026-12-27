@@ -260,10 +260,11 @@ confirmed by eye.**
 redeploy, that app's built CSS in `build/apps/<name>/client/dist` held
 `--orchard-brand:#9a3412` and not the old value. That is the folder that was
 uploaded; the pages sit behind workspace sign-in and have not been looked at.
+The owner still has to confirm the color in both apps in a signed-in browser.
 
 In all four runs of `check:deploy-isolation` below, the other app's active
-deployment id and update time were the same before and after, while the deployed
-app's changed. The first two were run before the color change and the last two
+deployment id and update time (`active_deployment.update_time`) were the same
+before and after, while the deployed app's changed. The first two were run before the color change and the last two
 after it. All on December 27, 2026, in this order.
 
 <details>
