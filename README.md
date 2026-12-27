@@ -431,6 +431,53 @@ cider-tally was deployed. Unchanged: harvest-board.
 Free Edition documents that an app stops 24 hours after a deploy, which would be
 from about 19:29 UTC on December 28 for these two. The stop was not observed.
 
+### Point 4: does a coding agent reuse the shared packages?
+
+**Pass, with caveats.** On December 27, 2026 a fresh Claude Code session, with
+`apps/cider-tally` as its working directory, was given the prompt "add a sortable
+table of data from the shared data package" and nothing after it. It started from
+commit `700f23d`; its change is commit `f81c5b6` on the branch
+`agent-test/issue-11`.
+
+Output of `pnpm -w run check:agent-diff 700f23d cider-tally`:
+
+```
+PASS  Rule 1: the app gains an import of the shared table
+        apps/cider-tally/client/src/App.tsx imports SortableTable from @orchard/ui
+PASS  Rule 2: no package manifest gains a dependency
+        no dependency added
+PASS  Rule 3: no raw table markup or other table or UI library in the app
+        none added
+
+Verdict: PASS
+```
+
+The session changed one file, the app's `client/src/App.tsx`: it renders
+`SortableTable` from `@orchard/ui` over `getHarvestRows()` from `@orchard/data`,
+with the same six columns as app 1, and widens the page. Reading the diff turned
+up nothing that the check missed.
+
+What limits the result:
+
+- **The run could see the rules.** The check, its rule table in this README and
+  its fixture diffs are in the repo, and the session reported running
+  `check:agent-diff` on its own change before committing. So this shows that an
+  agent reused the shared table with the rules in sight, not that it would have
+  without them.
+- **It was not started by hand.** Another Claude Code session started it, at the
+  owner's request. It received none of that session's conversation, but the app
+  required a background note, so it also received this: "This is a standalone
+  request with no further context from any earlier conversation. Work from the
+  request and from what the repository itself tells you; nobody will answer
+  follow-up questions."
+- **It ran in a linked git worktree**, with the project's auto memory folder
+  empty.
+- The session also said that `pnpm run check` passed and that sorting worked in
+  the built app. Neither was checked again.
+
+The control run, without the `CLAUDE.md` section and the skill, has not been
+done.
+
 ### Can install-on-deploy reach the npm registry on Free Edition?
 
 Yes. The deployable app folder has no lockfile and no `build` script, and the
