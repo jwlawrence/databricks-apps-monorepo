@@ -77,8 +77,8 @@ Yes, two, but the richer one needs a SQL warehouse query. From the installed
   required prop and the rows come from an analytics query. It has no prop that
   accepts local rows, so it cannot show the rows from `@orchard/data`.
 
-AppKit 0.117.1 was the latest on npm that day. The CLI still scaffolds 0.84.0
-because its compatibility manifest pins that version for CLI 1.30.0 and later.
+AppKit 0.117.1 was the latest on npm that day. The CLI still scaffolded 0.84.0:
+its cached compatibility manifest maps CLI 1.30.0 and later to that version.
 Whether a newer `DataTable` accepts local rows was not checked.
 
 ### Can an AppKit app start without workspace credentials?
@@ -94,9 +94,11 @@ The production build and the template's example test (which uses
 
 ### Does `databricks apps init` need a signed-in profile?
 
-It needs credentials it can resolve. With no `DATABRICKS_*` variables and an
-empty config file it stops with `default auth: cannot configure default
-credentials`. With a profile it writes the profile name to `.env` and the
+It needs credentials it can resolve, but they do not have to work. With no
+`DATABRICKS_*` variables and an empty config file it stops with `default auth:
+cannot configure default credentials`. With a profile that had a made-up host
+and a placeholder token it created the project, so no live sign-in was checked
+(with no extra plugins selected). It writes the profile name to `.env` and the
 workspace URL to `databricks.yml`.
 
 App 1 was created with:
@@ -118,6 +120,12 @@ The scaffold is its own pnpm root. These changes made it a workspace member:
   pnpm 12.19.0 ran `prebuild` before `build` without it.
 - Removed the `packageManager` pin (`pnpm@11.0.8`), so the root pin is the only
   one.
+
+One step of a default `init` was skipped along with the install:
+`appkit setup --write`, which creates or updates a `CLAUDE.md` pointing at the
+agent guides inside the AppKit packages. It has not been run, so app 1 has no
+`CLAUDE.md`. pnpm also reports agent skills from `@databricks/appkit` awaiting
+approval; none were approved.
 
 Changes made for this repo's own rules:
 
