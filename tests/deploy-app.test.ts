@@ -6,15 +6,18 @@
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   compareDeployment,
   deploymentReport,
@@ -95,6 +98,131 @@ describe("check:deploy-isolation", () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("cider-tally has no active deployment");
     expect(result.called.trim()).toBe("apps list -o json");
+  });
+});
+
+/**
+ * The scripts read the repo they sit in, so they are copied into a repo made for
+ * the test, with a made-up app and stand-ins for `pnpm` and the Databricks CLI.
+ * That repo is inside `HOME`, so any local path it prints starts with `HOME`.
+ */
+describe("the scripts in a repo under the home folder", () => {
+  const app = "apps/sample-app";
+  const inline = 'command: ["pnpm", "run", "start"]\n';
+  let home: string;
+  let root: string;
+
+  const write = (file: string, content: string, mode?: number) => {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), content);
+    if (mode) chmodSync(path.join(root, file), mode);
+  };
+  const fakeCli = (script: string) =>
+    write("bin/databricks", `#!/bin/sh\n${script}\n`, 0o755);
+  const script = (name: string, ...args: string[]) => {
+    const result = spawnSync(
+      process.execPath,
+      [path.join(root, "scripts", `${name}.ts`), ...args],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          HOME: home,
+          DATABRICKS_CONFIG_PROFILE: "",
+          PATH: `${path.join(root, "bin")}${path.delimiter}${process.env.PATH}`,
+        },
+      },
+    );
+    return { status: result.status, output: result.stdout + result.stderr };
+  };
+  const expectSafe = (output: string) => {
+    expect(output).not.toContain(home);
+    expect(output).not.toMatch(/^\s+at /m);
+  };
+
+  beforeEach(() => {
+    home = realpathSync(mkdtempSync(path.join(tmpdir(), "scripts-home-")));
+    root = path.join(home, "repo");
+    cpSync(path.join(repo, "scripts"), path.join(root, "scripts"), {
+      recursive: true,
+    });
+    write("package.json", `{ "type": "module" }\n`);
+    write(
+      `${app}/package.json`,
+      `{ "name": "sample-app", "scripts": { "start": "x" } }\n`,
+    );
+    write(`${app}/app.yaml`, inline);
+    // Stands in for the app's build.
+    write("bin/pnpm", "#!/bin/sh\nmkdir -p dist client/dist\n", 0o755);
+    fakeCli("echo '[]'");
+  });
+
+  afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+  it("shortens the home folder in what deploy:app prints of the CLI", () => {
+    fakeCli('echo "cannot read $HOME/.databricks/cache" >&2\nexit 1');
+    const { status, output } = script("deploy-app", "sample-app");
+    expect(status).toBe(1);
+    expect(output).toContain("cannot read ~/.databricks/cache");
+    expectSafe(output);
+  });
+
+  it("reports a user without a name without a stack trace", () => {
+    fakeCli("echo '{}'");
+    const { status, output } = script("deploy-app", "sample-app");
+    expect(status).toBe(1);
+    expect(output).toContain("Refusing to build a workspace path");
+    expectSafe(output);
+  });
+
+  it.each(["deploy-app", "check-deploy-isolation"])(
+    "%s reports an unknown option without a stack trace",
+    (name) => {
+      const { status, output } = script(name, "sample-app", "--no-such");
+      expect(status).toBe(1);
+      expect(output).toContain("--no-such");
+      expectSafe(output);
+    },
+  );
+
+  it("reports unreadable CLI output without a stack trace", () => {
+    fakeCli("echo 'not json'");
+    const { status, output } = script("check-deploy-isolation", "sample-app");
+    expect(status).toBe(1);
+    expect(output).toContain("JSON");
+    expectSafe(output);
+  });
+
+  it("reports a missing file in build:app without a local path", () => {
+    rmSync(path.join(root, app, "app.yaml"));
+    const { status, output } = script("build-app", "sample-app");
+    expect(status).toBe(1);
+    expect(output).toContain("~/repo/apps/sample-app/app.yaml");
+    expectSafe(output);
+  });
+
+  describe("build:app and the app.yaml command", () => {
+    const built = () =>
+      readFileSync(path.join(root, "build", app, "app.yaml"), "utf8");
+
+    it("rewrites a one-line list and keeps the rest of the file", () => {
+      write(`${app}/app.yaml`, `${inline}env: []\n`);
+      expect(script("build-app", "sample-app").status).toBe(0);
+      expect(built()).toBe('command: ["npm", "run", "start"]\nenv: []\n');
+    });
+
+    it.each([
+      ["an indented block list", "command:\n  - pnpm\n  - start\n"],
+      ["a block list at no indent", "command:\n- pnpm\n- start\n"],
+      ["a list over several lines", 'command: [\n  "pnpm",\n  "start"\n]\n'],
+      ["no command", "env: []\n"],
+    ])("refuses %s and writes no folder", (_, yaml) => {
+      write(`${app}/app.yaml`, yaml);
+      const { status, output } = script("build-app", "sample-app");
+      expect(status).toBe(1);
+      expect(output).toContain("one-line list");
+      expect(existsSync(path.join(root, "build", app))).toBe(false);
+    });
   });
 });
 

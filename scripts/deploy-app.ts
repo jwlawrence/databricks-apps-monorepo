@@ -8,42 +8,13 @@
  * the repo: no profile, host, user or app URL.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { parseArgs } from "node:util";
-import {
-  type AppInfo,
-  deploymentReport,
-  redact,
-  workspaceAppPath,
-} from "./deploy.ts";
+import { clean, deployArgs, env, fail, failSafely, repo } from "./cli.ts";
+import { type AppInfo, deploymentReport, workspaceAppPath } from "./deploy.ts";
 
-const repo = path.resolve(import.meta.dirname, "..");
-const apps = readdirSync(path.join(repo, "apps")).filter((name) =>
-  existsSync(path.join(repo, "apps", name, "package.json")),
-);
-
-function fail(message: string): never {
-  console.error(message);
-  process.exit(1);
-}
-
-const { values, positionals } = parseArgs({
-  allowPositionals: true,
-  options: { profile: { type: "string", short: "p" } },
-});
-const [name, ...rest] = positionals;
-if (!name || rest.length > 0 || !apps.includes(name)) {
-  fail(
-    `Usage: pnpm run deploy:app <name> [--profile <profile>], where <name> is one of: ${apps.join(", ")}`,
-  );
-}
-
-const env = { ...process.env };
-if (values.profile) env.DATABRICKS_CONFIG_PROFILE = values.profile;
-
-const clean = (text: string) => redact(text, env.DATABRICKS_CONFIG_PROFILE);
+failSafely();
+const name = deployArgs("deploy:app");
 
 function databricks(args: string[], timeout?: number) {
   const result = spawnSync("databricks", args, {
@@ -65,9 +36,7 @@ function must(args: string[]): string {
   const result = databricks(args);
   if (result.status !== 0) {
     fail(
-      clean(
-        `\`databricks ${args.slice(0, 2).join(" ")}\` failed.\n${result.stderr}`,
-      ),
+      `\`databricks ${args.slice(0, 2).join(" ")}\` failed.\n${result.stderr}`,
     );
   }
   return result.stdout;
@@ -95,7 +64,7 @@ if (
   removal.status !== 0 &&
   !/does(n't| not) exist|RESOURCE_DOES_NOT_EXIST/i.test(removal.stderr)
 ) {
-  fail(clean(`Could not empty the app's workspace folder.\n${removal.stderr}`));
+  fail(`Could not empty the app's workspace folder.\n${removal.stderr}`);
 }
 // Not `databricks sync`: it skips gitignored files, which the folder is.
 must([
@@ -169,9 +138,7 @@ if (!running) {
   );
   console.error(clean(`${logs.stdout}${logs.stderr}`));
   fail(
-    clean(
-      `\n${name} is NOT running this deployment. ${app.app_status?.message ?? ""} ${app.active_deployment?.status?.message ?? ""}`,
-    ),
+    `\n${name} is NOT running this deployment. ${app.app_status?.message ?? ""} ${app.active_deployment?.status?.message ?? ""}`,
   );
 }
 console.log(`\n${name} is running.`);

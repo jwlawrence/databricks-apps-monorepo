@@ -4,10 +4,11 @@
  * files that are not ignored. Exit status: 0 pass, 1 fail, 2 nothing judged.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { formatVerdict, judgeDiff } from "./agent-diff.ts";
+import { listApps } from "./apps.ts";
 
 const repo = path.resolve(import.meta.dirname, "..");
 
@@ -72,10 +73,7 @@ if (!base || !app || rest.length > 0) {
   stop("Usage: pnpm run check:agent-diff <base-ref> <app>");
 }
 // A mistyped app would otherwise have nothing to break rule 3 with.
-if (
-  /[/\\]/.test(app) ||
-  !existsSync(path.join(repo, "apps", app, "package.json"))
-) {
+if (!listApps(repo).includes(app)) {
   stop(`Unknown app "${app}": there is no apps/${app}/package.json.`);
 }
 

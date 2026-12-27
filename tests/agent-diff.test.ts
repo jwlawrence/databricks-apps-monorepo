@@ -156,7 +156,7 @@ describe("pnpm run check:agent-diff <base-ref> <app>", () => {
   beforeEach(() => {
     root = mkdtempSync(path.join(tmpdir(), "agent-diff-"));
     git("init", "-q");
-    for (const script of ["agent-diff.ts", "check-agent-diff.ts"]) {
+    for (const script of ["agent-diff.ts", "apps.ts", "check-agent-diff.ts"]) {
       cpSync(
         path.join(repo, "scripts", script),
         path.join(root, "scripts", script),
@@ -258,6 +258,8 @@ describe("pnpm run check:agent-diff <base-ref> <app>", () => {
   it.each([
     ["no arguments", []],
     ["an unknown app", ["HEAD", "no-such-app"]],
+    ["the folder above apps/", ["HEAD", ".."]],
+    ["apps/ itself", ["HEAD", "."]],
     ["an unknown base ref", ["no-such-ref", "sample-app"]],
   ])("exits 2 without a verdict for %s", (_name, args) => {
     const { status, output } = check(...args);

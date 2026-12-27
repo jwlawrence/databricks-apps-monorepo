@@ -5,7 +5,6 @@
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -17,11 +16,11 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-
-/** Apps under test. A new app joins the seam by adding its name. */
-const APPS = ["harvest-board", "cider-tally"];
+import { listApps } from "../scripts/apps.ts";
 
 const repo = path.resolve(import.meta.dirname, "..");
+/** Apps under test: every app the scripts know. */
+const APPS = listApps(repo);
 const theme = path.join(repo, "packages/ui/src/theme.css");
 const outputRoot = path.join(repo, "build", "apps");
 const MINUTE = 60_000;
@@ -109,6 +108,11 @@ function brandColor(): string {
 }
 
 describe("the build command", () => {
+  // With none found, the tests of each app's folder would not run at all.
+  it("has apps to build", () => {
+    expect(APPS).not.toEqual([]);
+  });
+
   it(
     "fails on an unknown app name and says which names exist",
     () => {
@@ -186,10 +190,11 @@ describe.each(APPS)("the deployable app folder of %s", (app) => {
     it(
       "installs as the platform would (needs the npm registry)",
       () => {
-        const [command, ...args] = existsSync(path.join(copy, "pnpm-lock.yaml"))
-          ? ["pnpm", "install", "--frozen-lockfile"]
-          : ["npm", "install", "--no-audit", "--no-fund"];
-        const install = run(command as string, args, copy);
+        const install = run(
+          "npm",
+          ["install", "--no-audit", "--no-fund"],
+          copy,
+        );
         expect(install.status, install.output).toBe(0);
 
         const manifest = JSON.parse(
