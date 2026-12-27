@@ -2,7 +2,7 @@
 
 A proof of concept: one pnpm monorepo as the home for several Databricks Apps,
 with shared packages for UI and data and each app deployed on its own. The
-[spec](https://github.com/jwlawrence/databricks-apps-monorepo/issues/1) has the
+[spec](../../issues/1) has the
 full plan.
 
 ## Layout
