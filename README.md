@@ -267,9 +267,11 @@ The command:
    time. It exits with an error unless this deployment is the active one,
    succeeded, and the app is running.
 
-It touches no other app. The lines it prints itself leave out the profile, host,
-user and app URL. The build output above them names local file paths, so trim it
-before pasting. On Free Edition an app stops 24 hours after it was deployed.
+It touches no other app. What it prints leaves out the profile, host, user and
+app URL, and shows the home folder as `~`. The build output is printed when the
+build ends, not as it runs, so that it goes through the same cleaning; it can
+still name paths outside the home folder, so read it before pasting. On Free
+Edition an app stops 24 hours after it was deployed.
 
 ### Checking that deploys are separate
 
@@ -893,7 +895,10 @@ The scaffold is its own pnpm root. These changes made it a workspace member:
 - Deleted the app's `pnpm-workspace.yaml` and `pnpm-lock.yaml`. Its `allowBuilds`
   and `overrides` moved to the root `pnpm-workspace.yaml`. The overrides now
   apply to the whole workspace, so the root test runner also gets
-  `rolldown-vite` in place of `vite`.
+  `rolldown-vite` in place of `vite`. Each app's `package.json` still carries
+  its own copy of the `overrides`, and that copy is what the deployable app
+  folder ships. The two lists are kept the same by hand: if they drift, local
+  checks and the deployed app can resolve different versions.
 - Deleted `.npmrc`. Its one setting, `enable-pre-post-scripts`, was not needed:
   pnpm 12.19.0 ran `prebuild` before `build` without it.
 - Removed the `packageManager` pin (`pnpm@11.0.8`), leaving app 1 on the root

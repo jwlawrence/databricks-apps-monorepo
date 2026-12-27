@@ -48,8 +48,12 @@ step(`Building ${name}`);
 const build = spawnSync(
   process.execPath,
   [path.join(repo, "scripts", "build-app.ts"), name],
-  { cwd: repo, stdio: "inherit" },
+  { cwd: repo, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
 );
+// Shown once the build ends, not as it runs: pnpm and the build tools print
+// local paths, and those are taken out first.
+process.stdout.write(clean(build.stdout ?? ""));
+process.stderr.write(clean(build.stderr ?? ""));
 if (build.status !== 0) process.exit(1);
 
 step("Uploading the deployable app folder");
