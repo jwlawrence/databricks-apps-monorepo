@@ -13,7 +13,7 @@ spec in GitHub issue #1.
 | `apps/harvest-board` | App 1: AppKit, one page with the shared header and data. |
 | `packages/*`         | Shared packages the apps import.                         |
 | `packages/data`      | `@orchard/data`: hard-coded rows, no data services.      |
-| `packages/ui`        | `@orchard/ui`: the shared theme and header.              |
+| `packages/ui`        | `@orchard/ui`: shared theme, header and sortable table.  |
 | `scripts/`           | `build-app.ts`, behind `pnpm run build:app`.             |
 | `tests/`             | Tests of the deployable app folder.                      |
 | `build/apps/<name>`  | The deployable app folders (generated, gitignored).      |
@@ -127,6 +127,18 @@ Yes, two, but the richer one needs a SQL warehouse query. From the installed
 AppKit 0.117.1 was the latest on npm that day. The CLI still scaffolded 0.84.0:
 its cached compatibility manifest maps CLI 1.30.0 and later to that version.
 Whether a newer `DataTable` accepts local rows was not checked.
+
+### Which case held for the shared table?
+
+It is built once in the shared UI package. AppKit 0.84.0's only sorting table,
+`DataTable`, cannot take local rows (above), so `SortableTable` in `@orchard/ui`
+is composed from AppKit UI's `Table` primitives and `Button`, and holds the sort
+state itself. It needed no new dependency.
+
+`SortableTable` takes `rows`, `columns` (`{ key, header, format?, align? }`),
+`getRowKey` and an optional `caption`. Rows must be flat: every property a
+string, number, boolean, `null` or `undefined`. ISO dates sort as strings. App 1
+uses it in `client/src/App.tsx`.
 
 ### Can an AppKit app start without workspace credentials?
 
