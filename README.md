@@ -11,7 +11,7 @@ spec in GitHub issue #1.
 | -------------------- | ---------------------------------------------------------- |
 | `apps/*`             | One Databricks App each.                                   |
 | `apps/harvest-board` | App 1: AppKit, one page with the shared header and data.   |
-| `apps/cider-tally`   | App 2: the shared header and a row count, no table.        |
+| `apps/cider-tally`   | App 2: the shared header and the shared data in a table.   |
 | `templates/*`        | Sources for `databricks apps init`, not workspace members. |
 | `packages/*`         | Shared packages the apps import.                           |
 | `packages/data`      | `@orchard/data`: hard-coded rows, no data services.        |
