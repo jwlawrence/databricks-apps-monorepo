@@ -20,6 +20,7 @@
     "prepare": "lefthook install",
     "build:app": "node scripts/build-app.ts",
     "deploy:app": "node scripts/deploy-app.ts",
+    "check:deploy-isolation": "node scripts/check-deploy-isolation.ts",
     "check:agent-diff": "node scripts/check-agent-diff.ts"
   }
 }

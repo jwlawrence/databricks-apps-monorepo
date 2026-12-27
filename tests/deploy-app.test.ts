@@ -8,6 +8,7 @@ import {
   chmodSync,
   existsSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -15,6 +16,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  compareDeployment,
   deploymentReport,
   redact,
   workspaceAppPath,
@@ -53,6 +55,47 @@ describe("deploy:app with a name that is not an app", () => {
       rmSync(bin, { recursive: true, force: true });
     },
   );
+});
+
+describe("check:deploy-isolation", () => {
+  // A fake CLI that lists no apps, and records what it was asked.
+  function run(args: string[]) {
+    const bin = mkdtempSync(path.join(tmpdir(), "fake-cli-"));
+    const calls = path.join(bin, "calls");
+    writeFileSync(
+      path.join(bin, "databricks"),
+      `#!/bin/sh\necho "$@" >> "${calls}"\necho "[]"\n`,
+    );
+    chmodSync(path.join(bin, "databricks"), 0o755);
+    const result = spawnSync(
+      process.execPath,
+      [path.join(repo, "scripts", "check-deploy-isolation.ts"), ...args],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+        },
+      },
+    );
+    const called = existsSync(calls) ? readFileSync(calls, "utf8") : "";
+    rmSync(bin, { recursive: true, force: true });
+    return { ...result, called };
+  }
+
+  it("fails on a name that is not an app without calling the CLI", () => {
+    const result = run(["no-such-app"]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Usage: pnpm run check:deploy-isolation");
+    expect(result.called).toBe("");
+  });
+
+  it("does not deploy when another app has nothing to compare", () => {
+    const result = run(["harvest-board"]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("cider-tally has no active deployment");
+    expect(result.called.trim()).toBe("apps list -o json");
+  });
 });
 
 describe("the workspace folder an app is uploaded to", () => {
@@ -119,6 +162,50 @@ describe("whether a deployment is reported as running", () => {
 
   it("is not when no deployment was made", () => {
     expect(deploymentReport(running, undefined).running).toBe(false);
+  });
+});
+
+describe("whether a deploy left another app alone", () => {
+  const app = (deploymentId: string, updateTime: string) => ({
+    active_deployment: {
+      deployment_id: deploymentId,
+      update_time: updateTime,
+    },
+  });
+  const before = app("aaa", "2026-12-27T10:00:00Z");
+
+  it("did when its active deployment and update time are the same", () => {
+    const seen = { deploymentId: "aaa", updateTime: "2026-12-27T10:00:00Z" };
+    expect(compareDeployment(before, app("aaa", seen.updateTime))).toEqual({
+      unchanged: true,
+      before: seen,
+      after: seen,
+    });
+  });
+
+  it("did not when another deployment is the active one", () => {
+    const after = app("bbb", "2026-12-27T10:00:00Z");
+    expect(compareDeployment(before, after).unchanged).toBe(false);
+  });
+
+  it("did not when the same deployment was updated", () => {
+    const after = app("aaa", "2026-12-27T11:00:00Z");
+    expect(compareDeployment(before, after).unchanged).toBe(false);
+  });
+
+  // Nothing to compare is not proof that nothing changed.
+  it.each([
+    ["the app is missing", undefined],
+    ["the app has no active deployment", {}],
+    ["its deployment has no id", { active_deployment: { update_time: "t" } }],
+    [
+      "its deployment has no time",
+      { active_deployment: { deployment_id: "a" } },
+    ],
+  ])("is not shown when %s, before, after or both", (_, without) => {
+    expect(compareDeployment(without, before).unchanged).toBe(false);
+    expect(compareDeployment(before, without).unchanged).toBe(false);
+    expect(compareDeployment(without, without).unchanged).toBe(false);
   });
 });
 
