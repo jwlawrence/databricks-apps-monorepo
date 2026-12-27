@@ -58,8 +58,25 @@ function run(
   };
 }
 
-const buildApp = (name: string) =>
-  run("pnpm", ["run", "build:app", name], repo);
+/**
+ * Runs the public build command with an empty Databricks CLI config, so a
+ * signed-in profile on this machine cannot stand in for "needs no credentials".
+ */
+function buildApp(name: string) {
+  const scratch = mkdtempSync(path.join(tmpdir(), "seam1-config-"));
+  const config = path.join(scratch, ".databrickscfg");
+  writeFileSync(config, "");
+  try {
+    return run(
+      "pnpm",
+      ["run", "build:app", name],
+      repo,
+      cleanEnv({ DATABRICKS_CONFIG_FILE: config }),
+    );
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
 
 /** Every entry under a folder, without following links or entering node_modules. */
 function walk(dir: string) {

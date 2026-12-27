@@ -24,7 +24,9 @@ no build step of their own; each app's build compiles them in.
 `@orchard/ui` exports `AppHeader` (prop: `title`) and `theme.css`, which an app
 imports after `@databricks/appkit-ui/styles.css`. The theme's color token is
 `--orchard-brand` (`#1f6f5c`, in `packages/ui/src/theme.css`). It colors the
-header and tints the page, in light and dark mode. React and AppKit's UI library
+header and tints the page, in light and dark mode. Write its value as six
+lowercase hex digits that a CSS minifier cannot shorten (not `#aabbcc` or
+`#ff0000`), because the tests look for that text in the built styles. React and AppKit's UI library
 are peer dependencies, so an app bundles one copy of each.
 
 ## Setup
@@ -85,12 +87,12 @@ a `typecheck` script; the checks fail otherwise.
 What gets uploaded as one app's source. It is prebuilt, so the platform only
 installs and starts it.
 
-| In the folder  | Why                                                                                                    |
-| -------------- | ------------------------------------------------------------------------------------------------------ |
-| `dist/`        | Built server, with any `@orchard/*` it imports compiled in.                                            |
-| `client/dist/` | Built client, with the shared header, theme and data.                                                  |
-| `package.json` | The app's dependencies minus `workspace:` ones; only a `start` script, so the platform builds nothing. |
-| `app.yaml`     | The app's, with the command changed to `npm run start`.                                                |
+| In the folder  | Why                                                                                                                        |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `dist/`        | Built server, with any `@orchard/*` it imports compiled in.                                                                |
+| `client/dist/` | Built client, with the shared header, theme and data.                                                                      |
+| `package.json` | The app's dependencies (optional ones too) minus `workspace:` ones; only a `start` script, so the platform builds nothing. |
+| `app.yaml`     | The app's, with the command changed to `npm run start`.                                                                    |
 
 - **No lockfile.** Without `pnpm-lock.yaml` the platform runs `npm install`. A
   frozen pnpm install would need a lockfile and pnpm settings of the folder's
@@ -101,9 +103,9 @@ installs and starts it.
   `tsdown.server.config.ts` in the app makes `@orchard/*` the exception. The
   server can import `@orchard/data`; it cannot import `@orchard/ui`, which is
   React for the browser.
-- **Where.** `build/apps/<name>` is gitignored. `databricks sync` skips
-  gitignored files, so upload it with `databricks workspace import-dir` (or pass
-  `sync` explicit includes).
+- **Where.** `build/apps/<name>` is gitignored. Not yet verified, from reading
+  the CLI source: `databricks sync` skips gitignored files, so the upload would
+  use `databricks workspace import-dir` or pass `sync` explicit includes.
 
 ## Findings
 

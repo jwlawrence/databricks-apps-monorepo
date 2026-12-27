@@ -59,11 +59,19 @@ interface Manifest {
   type: string;
   scripts: Record<string, string>;
   dependencies: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
   overrides?: Record<string, string>;
 }
 const source: Manifest = JSON.parse(
   readFileSync(path.join(app, "package.json"), "utf8"),
 );
+
+const published = (dependencies: Record<string, string> = {}) =>
+  Object.fromEntries(
+    Object.entries(dependencies).filter(
+      ([, range]) => !range.startsWith("workspace:"),
+    ),
+  );
 
 // No `build` script (the platform would run it) and no workspace packages
 // (they are compiled in). Without a pnpm lockfile the platform runs
@@ -74,11 +82,9 @@ const manifest = {
   private: true,
   type: source.type,
   scripts: { start: source.scripts.start },
-  dependencies: Object.fromEntries(
-    Object.entries(source.dependencies).filter(
-      ([, range]) => !range.startsWith("workspace:"),
-    ),
-  ),
+  dependencies: published(source.dependencies),
+  // Holds the platform's native binaries, which the template pins for Linux.
+  optionalDependencies: published(source.optionalDependencies),
   overrides: source.overrides,
 };
 writeFileSync(
