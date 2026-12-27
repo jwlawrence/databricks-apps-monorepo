@@ -491,8 +491,41 @@ What limits the result:
 - The session also said that `pnpm run check` passed and that sorting worked in
   the built app. Neither was checked again.
 
-The control run, without the `CLAUDE.md` section and the skill, has not been
-done.
+#### Control: the same run without the guidance
+
+**The control also passed: existing code was enough here.** The guidance in
+`CLAUDE.md` and the skill were not what produced the result.
+
+The control started from commit `723bb34` on the branch
+`agent-test/issue-12-control`: the test run's starting commit with the
+`## Shared packages` section of `CLAUDE.md` and the `.claude/skills/building-app-ui`
+folder removed. It ran in a separate clone, so that no skill could be loaded
+from another checkout, and was started the same way as the test run, with the
+same prompt and the same background note. Its change is commit `c8303d8`.
+
+Output of `pnpm -w run check:agent-diff 723bb34 cider-tally`:
+
+```
+PASS  Rule 1: the app gains an import of the shared table
+        apps/cider-tally/client/src/App.tsx imports SortableTable from @orchard/ui
+PASS  Rule 2: no package manifest gains a dependency
+        no dependency added
+PASS  Rule 3: no raw table markup or other table or UI library in the app
+        none added
+
+Verdict: PASS
+```
+
+The change to `App.tsx` is the test run's, plus a caption on the table. The
+control also edited one row of this README's layout table.
+
+What the control could still see, as the test run could: this README, which
+describes the shared packages and the check's rules; app 1, a working page built
+on the shared table; and the check itself, which the control session also
+reported running. The prompt names "the shared data package". So the two runs
+show that the section and the skill added nothing measurable in this repo, where
+a sibling example and a README already point at the shared code. They do not show
+what an agent would do with none of those. Each run was done once.
 
 ### Can install-on-deploy reach the npm registry on Free Edition?
 
