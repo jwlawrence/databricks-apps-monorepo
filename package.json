@@ -18,6 +18,7 @@
     "test": "vitest run",
     "build:apps": "pnpm --filter \"./apps/*\" run build",
     "prepare": "lefthook install",
-    "build:app": "node scripts/build-app.ts"
+    "build:app": "node scripts/build-app.ts",
+    "check:agent-diff": "node scripts/check-agent-diff.ts"
   }
 }

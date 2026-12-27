@@ -2,7 +2,10 @@
   // Root-level files only. Apps and packages type-check themselves.
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "types": ["node"]
+    "types": ["node"],
+    // Node runs the scripts as they are, so their imports name `.ts` files.
+    "allowImportingTsExtensions": true,
+    "noEmit": true
   },
   "include": ["*.ts", "scripts/**/*.ts", "tests/**/*.ts"]
 }

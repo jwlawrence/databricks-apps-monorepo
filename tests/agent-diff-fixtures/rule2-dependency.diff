@@ -1,0 +1,78 @@
+diff --git a/apps/sample-app/client/src/App.tsx b/apps/sample-app/client/src/App.tsx
+index 3593c42..42b5707 100644
+--- a/apps/sample-app/client/src/App.tsx
++++ b/apps/sample-app/client/src/App.tsx
+@@ -1,26 +1,41 @@
+ import {
+   Card,
+   CardContent,
+   CardHeader,
+   CardTitle,
+ } from "@databricks/appkit-ui/react";
+-import { getHarvestRows } from "@orchard/data";
+-import { AppHeader } from "@orchard/ui";
++import { getHarvestRows, type HarvestRow } from "@orchard/data";
++import {
++  AppHeader,
++  SortableTable,
++  type SortableTableColumn,
++} from "@orchard/ui";
+ 
+ const rows = getHarvestRows();
+ 
++const columns: SortableTableColumn<HarvestRow>[] = [
++  { key: "variety", header: "Variety" },
++  { key: "crates", header: "Crates", align: "right" },
++];
++
+ export default function App() {
+   return (
+     <div className="min-h-screen">
+       <AppHeader title="Sample app" />
+       <main className="mx-auto max-w-4xl p-4 md:p-6">
+         <Card>
+           <CardHeader>
+             <CardTitle>{rows.length} harvest lots</CardTitle>
+           </CardHeader>
+-          <CardContent>The rows come from the shared data package.</CardContent>
++          <CardContent>
++            <SortableTable
++              rows={rows}
++              columns={columns}
++              getRowKey={(row) => row.id}
++            />
++          </CardContent>
+         </Card>
+       </main>
+     </div>
+   );
+ }
+diff --git a/apps/sample-app/package.json b/apps/sample-app/package.json
+index b265755..370ffce 100644
+--- a/apps/sample-app/package.json
++++ b/apps/sample-app/package.json
+@@ -1,22 +1,23 @@
+ {
+   "name": "sample-app",
+   "version": "1.0.0",
+   "type": "module",
+   "scripts": {
+     "build": "vite build",
+     "typecheck": "tsc -b"
+   },
+   "dependencies": {
+     "@databricks/appkit": "0.84.0",
+     "@databricks/appkit-ui": "0.84.0",
+     "@orchard/data": "workspace:*",
+     "@orchard/ui": "workspace:*",
+     "lucide-react": "0.546.0",
+     "react": "19.2.4",
+-    "react-dom": "19.2.4"
++    "react-dom": "19.2.4",
++    "date-fns": "4.1.0"
+   },
+   "devDependencies": {
+     "typescript": "5.9.3",
+     "vite": "npm:rolldown-vite@7.1.14"
+   }
+ }
