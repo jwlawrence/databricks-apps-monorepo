@@ -40,5 +40,82 @@
         "organizeImports": "on"
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["apps/**", "templates/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**",
+                      "!.",
+                      "!..",
+                      "!./**",
+                      "!../**",
+                      "!/**",
+                      "!@/**",
+                      "!~/**",
+                      "!#*",
+                      "!#*/**",
+                      "!node:*",
+                      "!node:*/**",
+                      "!@databricks/appkit-ui",
+                      "!@databricks/appkit-ui/**",
+                      "!@databricks/appkit",
+                      "!@databricks/appkit/**",
+                      "!@databricks/sdk-experimental",
+                      "!@databricks/sdk-experimental/**",
+                      "!@orchard/data",
+                      "!@orchard/data/**",
+                      "!@orchard/ui",
+                      "!@orchard/ui/**",
+                      "!@tailwindcss/vite",
+                      "!@tailwindcss/vite/**",
+                      "!@vitejs/plugin-react",
+                      "!@vitejs/plugin-react/**",
+                      "!clsx",
+                      "!clsx/**",
+                      "!express",
+                      "!express/**",
+                      "!lucide-react",
+                      "!lucide-react/**",
+                      "!next-themes",
+                      "!next-themes/**",
+                      "!react",
+                      "!react/**",
+                      "!react-dom",
+                      "!react-dom/**",
+                      "!tailwind-merge",
+                      "!tailwind-merge/**",
+                      "!tailwindcss",
+                      "!tailwindcss/**",
+                      "!tailwindcss-animate",
+                      "!tailwindcss-animate/**",
+                      "!tsdown",
+                      "!tsdown/**",
+                      "!tw-animate-css",
+                      "!tw-animate-css/**",
+                      "!vite",
+                      "!vite/**",
+                      "!vitest",
+                      "!vitest/**",
+                      "!zod",
+                      "!zod/**"
+                    ],
+                    "message": "Not on the allow list for apps and templates. UI comes from @orchard/ui and @databricks/appkit-ui. If this is not a UI library, add it here and to ALLOWED_PACKAGES in scripts/agent-diff.ts."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

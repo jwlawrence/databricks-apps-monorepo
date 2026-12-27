@@ -91,6 +91,22 @@ To run app 1, which serves <http://localhost:8000>:
 The pre-commit hook (lefthook) runs Biome on staged files and re-stages what it
 fixes.
 
+A lint rule keeps other UI libraries out: under `apps/*` and `templates/*`
+(client, server and config files), Biome's `noRestrictedImports` fails any
+import of a package that is not on the allow list in `biome.json`. UI comes from
+`@orchard/ui` and `@databricks/appkit-ui`; the rest of the list is what the apps
+otherwise need, and matches the agent diff check's list (a test compares them).
+Being an allow list, it also refuses a harmless unlisted package (or `path`
+without `node:`) until it is added to both. It does not see:
+
+- `require("...")` (the `import x = require("...")` form is caught) or an
+  `import()` of a template literal;
+- CSS `@import` and `@plugin`, so a stylesheet can still pull in a UI library,
+  nor a `<link>` or `<script>` in `index.html` that loads one from a CDN;
+- a dependency that is added but not imported, a component written or copied
+  into the app itself, or raw table markup;
+- code in `packages/*`.
+
 Every app must define `build` and `typecheck` scripts, and every shared package
 a `typecheck` script; the checks fail otherwise.
 
