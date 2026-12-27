@@ -72,7 +72,7 @@ flowchart LR
 | `packages/ui`        | `@orchard/ui`: shared theme, header and sortable table.            |
 | `.github/workflows`  | CI: `pnpm run check` on PRs and `main`; never run yet.             |
 | `scripts/`           | Behind the `build:app`, `deploy:app` and check commands.           |
-| `tests/`             | Tests of the folder, deploy logic, diff check and lint rule.       |
+| `tests/`             | Tests of the folder, scripts, diff check and lint rule.            |
 | `build/apps/<name>`  | The deployable app folders (generated, gitignored).                |
 
 There is no task runner. Shared packages export TypeScript source, so they have
@@ -152,9 +152,10 @@ new workspace deploy both apps with `deploy:app` first.
 
 ### Run an app locally
 
-This needs the `.env` from [Setup](#setup), which sets the port: with it, the
-app serves <http://localhost:8000>. Give both apps the same port and you can run
-only one at a time.
+This needs the `.env` from [Setup](#setup), which sets the port for
+<http://localhost:8000>. Give both apps the same port and you can run only one
+at a time. Serving a page locally was not observed
+([what was not observed](#not-observed)).
 
 | Command                         | What it does                        |
 | ------------------------------- | ----------------------------------- |
@@ -210,9 +211,10 @@ pnpm install
 pnpm run build:app <app-name>
 ```
 
-Then add the name to `APPS` in `tests/deployable-app-folder.test.ts` and a row
-to the layout table, and commit. The first build writes the app's
-`appkit.plugins.json`; commit that too, and the change to `pnpm-lock.yaml`.
+Then add a row to the layout table, and commit. The tests of the deployable app
+folder find the new app in `apps/` by themselves. The first build writes the
+app's `appkit.plugins.json`; commit that too, and the change to
+`pnpm-lock.yaml`.
 The name is lowercase letters, digits and hyphens.
 
 `init` writes your profile name to the app's `.env`, which is gitignored.
@@ -229,6 +231,8 @@ installs and starts it.
 | `package.json` | The app's dependencies (optional ones too) minus `workspace:` ones; only a `start` script, so the platform builds nothing. |
 | `app.yaml`     | The app's, with the command changed to `npm run start`.                                                                    |
 
+- **The command.** It has to be a one-line list in the app's `app.yaml`, such as
+  `command: ["pnpm", "run", "start"]`; `build:app` stops at anything else.
 - **No lockfile.** Without `pnpm-lock.yaml` the platform runs `npm install`. A
   frozen pnpm install would need a lockfile and pnpm settings of the folder's
   own that match a platform pnpm version nobody has seen yet. The cost:
@@ -392,10 +396,19 @@ blocker came up. The tests of the deployable app folder cover the build half
 running apps.**
 
 `--orchard-brand` in `packages/ui/src/theme.css` was changed once, from
-`#1f6f5c` to `#9a3412`, and each app was then redeployed on its own. After each
-redeploy, that app's built CSS in `build/apps/<name>/client/dist` held
-`--orchard-brand:#9a3412` and not the old value. That is the folder that was
-uploaded. The pages sit behind workspace sign-in, so the repo owner then opened
+`#1f6f5c` to `#9a3412`, and each app was then redeployed on its own. No output
+from that run shows the built CSS. What can be shown is a local build of both
+apps made later, after the code review, which is not the build that was
+deployed. After `build:app` for each,
+`grep -o -- '--orchard-brand:#[0-9a-f]*' build/apps/*/client/dist/assets/*.css`
+printed:
+
+```
+build/apps/cider-tally/client/dist/assets/index-DasqUTkH.css:--orchard-brand:#9a3412
+build/apps/harvest-board/client/dist/assets/index-Bn-ZwexS.css:--orchard-brand:#9a3412
+```
+
+The pages sit behind workspace sign-in, so the repo owner then opened
 both apps in a signed-in browser on December 27, 2026 and saw the new color in
 each.
 
@@ -575,9 +588,12 @@ table of data from the shared data package" and nothing after it. It started fro
 commit `700f23d`; its change is commit `f81c5b6` on the branch
 `agent-test/issue-11`.
 
-The test and control branches were not pushed or merged, so the public
-repository does not hold their changes, and `apps/cider-tally` here still has no
-table. The outputs below are as recorded at the time of each run.
+`agent-test/issue-11` (the test) and `agent-test/issue-12-control` (the
+control, below) are local branches of this repository. They were not pushed or
+merged, so the public repository does not hold their changes, and
+`apps/cider-tally` here still has no table. The outputs below are as recorded at
+the time of each run. `check:agent-diff` judges the working tree, so each
+recorded command has to be run from a checkout of that run's branch.
 
 Output of `pnpm -w run check:agent-diff 700f23d cider-tally`:
 
@@ -594,8 +610,8 @@ Verdict: PASS
 
 The session changed one file, the app's `client/src/App.tsx`: it renders
 `SortableTable` from `@orchard/ui` over `getHarvestRows()` from `@orchard/data`,
-with the same six columns as app 1, and widens the page. Reading the diff turned
-up nothing that the check missed.
+with the same six columns as app 1, and widens the page. The session that
+started the run read the diff and found nothing that the check missed.
 
 What limits the result:
 
@@ -604,12 +620,15 @@ What limits the result:
   `check:agent-diff` on its own change before committing. So this shows that an
   agent reused the shared table with the rules in sight, not that it would have
   without them.
-- **It was not started by hand.** Another Claude Code session started it, at the
-  owner's request. It received none of that session's conversation, but the app
-  required a background note, so it also received this: "This is a standalone
-  request with no further context from any earlier conversation. Work from the
-  request and from what the repository itself tells you; nobody will answer
-  follow-up questions."
+- **It was not started by hand, and the owner did not read the diff.** The
+  ticket (#11) called for a session started by a person and for the owner to
+  read the diff. Neither happened: at the owner's request another Claude Code
+  session started the run, and that same session, not the owner, read the diff.
+  The run received none of that session's conversation, but the app required a
+  background note, so it also received this: "This is a standalone request with
+  no further context from any earlier conversation. Work from the request and
+  from what the repository itself tells you; nobody will answer follow-up
+  questions."
 - **It ran in a linked git worktree**, with the project's auto memory folder
   empty.
 - The session also said that `pnpm run check` passed and that sorting worked in
@@ -747,6 +766,13 @@ With `--skip-install`, `appkit setup --write` does not run, so app 2 has no
 
 The template is a second copy of app 1's scaffolding. Nothing keeps the two in
 step, and the template is only type-checked and tested through apps made from it.
+
+### Scaffold leftovers
+
+Both apps and the template carry the same `client/src/ErrorBoundary.tsx`, a
+`client/src/lib/utils.ts` that nothing imports, and a `client/components.json`
+(which names `utils.ts` as an alias). They come from the AppKit scaffold and
+were left as they are.
 
 ### Can GitHub Actions sign in on Free Edition?
 
@@ -886,6 +912,9 @@ Changes made for this repo's own rules:
 
 - Removed ESLint and Prettier: config files, dependencies and the `lint` and
   `format` scripts.
+- After the code review, removed `embla-carousel-react` and
+  `react-resizable-panels` from both apps and the template. Nothing imports
+  them, and `@databricks/appkit-ui` already depends on both.
 - Reformatted with Biome. By hand: a `<title>` in `favicon.svg`, and a null
   check instead of a non-null assertion in `main.tsx`.
 - Removed `workspace.host` from `databricks.yml`. It cannot be a bundle
@@ -938,8 +967,19 @@ production readiness. None of the following was tested:
   change affect, and which should CI rebuild or redeploy". Affected-package
   filtering from a tool such as Turborepo or Nx is the likely answer in a larger
   repo and was left untested.
-- The shared table's sorting. It has no unit or render tests, and there is no
-  coverage target.
+- The shared table on screen. The order it sorts rows into is unit tested
+  (`packages/ui/src/sort-rows.test.ts`, added after the code review, although the
+  spec left sorting tests out). Its rendering and clicking a heading are not
+  tested, and there is no coverage target.
+
+### Not observed
+
+Two things the tickets asked for have no recorded observation, so neither is
+claimed here:
+
+- That app 1 starts locally and serves its page (ticket #4).
+- That clicking a column heading in app 1 sorts the table (ticket #6). The sort
+  order itself has a unit test, `packages/ui/src/sort-rows.test.ts`.
 
 ## Cut order and what was not done
 
