@@ -152,9 +152,9 @@ new workspace deploy both apps with `deploy:app` first.
 
 ### Run an app locally
 
-This needs the `.env` from [Setup](#setup), which sets the port for
+This needs the `.env` from [Setup](#setup), which sets the port the app uses:
 <http://localhost:8000>. Give both apps the same port and you can run only one
-at a time. Serving a page locally was not observed
+at a time. No observation of a page served locally was recorded
 ([what was not observed](#not-observed)).
 
 | Command                         | What it does                        |
@@ -396,10 +396,13 @@ blocker came up. The tests of the deployable app folder cover the build half
 running apps.**
 
 `--orchard-brand` in `packages/ui/src/theme.css` was changed once, from
-`#1f6f5c` to `#9a3412`, and each app was then redeployed on its own. No output
-from that run shows the built CSS. What can be shown is a local build of both
-apps made later, after the code review, which is not the build that was
-deployed. After `build:app` for each,
+`#1f6f5c` to `#9a3412`, and each app was then redeployed on its own. The pages
+sit behind workspace sign-in, so the repo owner then opened both apps in a
+signed-in browser on December 27, 2026 and saw the new color in each.
+
+No output from those deploys shows the built CSS. What can be shown is a local
+build of both apps made later, after the code review, which is not the build
+that was deployed. After `build:app` for each,
 `grep -o -- '--orchard-brand:#[0-9a-f]*' build/apps/*/client/dist/assets/*.css`
 printed:
 
@@ -407,10 +410,6 @@ printed:
 build/apps/cider-tally/client/dist/assets/index-DasqUTkH.css:--orchard-brand:#9a3412
 build/apps/harvest-board/client/dist/assets/index-Bn-ZwexS.css:--orchard-brand:#9a3412
 ```
-
-The pages sit behind workspace sign-in, so the repo owner then opened
-both apps in a signed-in browser on December 27, 2026 and saw the new color in
-each.
 
 In all four runs of `check:deploy-isolation` below, the other app's active
 deployment id and update time (`active_deployment.update_time`) were the same
