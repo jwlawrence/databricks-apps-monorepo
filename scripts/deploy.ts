@@ -54,12 +54,26 @@ export function deploymentReport(
   };
 }
 
+/**
+ * A package's version after an `@`, as in `zod@4.3.6` or `react@18.x`, which
+ * has the shape of an email address's domain. Four numbers are an IP address.
+ */
+const VERSION = /^\d+\.(\d+|x)(\.(\d+|x))?(-[\w.-]+)?$/i;
+
+/** The profile name where it stands alone, not inside another word. */
+function profileToken(profile: string): RegExp {
+  const literal = profile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\w-])${literal}(?![\\w-])`, "g");
+}
+
 /** Takes what identifies the workspace or its user out of CLI output. */
 export function redact(text: string, profile: string | undefined): string {
-  return (profile ? text.replaceAll(profile, "<profile>") : text)
+  return (profile ? text.replace(profileToken(profile), "<profile>") : text)
     .replace(/https?:\/\/[^\s"']*databricks[^\s"']*/gi, "<url>")
     .replace(/\/Workspace\/Users\/[^/\s"']+/g, "/Workspace/Users/<user>")
-    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "<user>")
+    .replace(/[\w.+-]+@([\w-]+(?:\.[\w-]+)+)/g, (match, domain: string) =>
+      VERSION.test(domain) ? match : "<user>",
+    )
     .replace(
       /[\w-]+(\.[\w-]+)*\.(databricks\.com|databricksapps\.com)/gi,
       "<host>",

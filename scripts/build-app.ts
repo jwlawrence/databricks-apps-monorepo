@@ -7,24 +7,15 @@
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
-  existsSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { apps, fail, failSafely, repo } from "./cli.ts";
 
-const repo = path.resolve(import.meta.dirname, "..");
-const apps = readdirSync(path.join(repo, "apps")).filter((name) =>
-  existsSync(path.join(repo, "apps", name, "package.json")),
-);
-
-function fail(message: string): never {
-  console.error(message);
-  process.exit(1);
-}
+failSafely();
 
 const name = process.argv[2];
 if (!name || !apps.includes(name)) {
@@ -38,6 +29,16 @@ const folder = path.join(repo, "build", "apps", name);
 
 // Removed first, so a failed build leaves no stale folder to deploy.
 rmSync(folder, { recursive: true, force: true });
+
+// The command is replaced line for line, so it has to be all on one line: a
+// block list would leave its items behind, and the YAML would not parse.
+const appYaml = readFileSync(path.join(app, "app.yaml"), "utf8");
+const command = /^command:[ \t]*\[.*\][ \t]*(#.*)?$/m;
+if (!command.test(appYaml)) {
+  fail(
+    `apps/${name}/app.yaml must give its command as a one-line list, such as command: ["pnpm", "run", "start"].`,
+  );
+}
 
 const build = spawnSync("pnpm", ["run", "build"], {
   cwd: app,
@@ -92,9 +93,6 @@ writeFileSync(
   `${JSON.stringify(manifest, null, 2)}\n`,
 );
 
-const appYaml = readFileSync(path.join(app, "app.yaml"), "utf8");
-const command = /^command:.*$/m;
-if (!command.test(appYaml)) fail(`apps/${name}/app.yaml has no command line.`);
 writeFileSync(
   path.join(folder, "app.yaml"),
   appYaml.replace(command, 'command: ["npm", "run", "start"]'),
