@@ -438,13 +438,15 @@ read on December 27, 2026, not observed:
 - The documented sign-in without a stored secret is a service principal with a
   [federation policy](https://docs.databricks.com/aws/en/dev-tools/auth/oauth-federation-policy)
   for [GitHub Actions](https://docs.databricks.com/aws/en/dev-tools/auth/provider-github).
-- Only account admins can create that policy, in the account console or through
-  the account CLI or API.
+- The docs say account admins create that policy, in the account console or
+  through the account CLI or API, and describe no workspace-level way. CLI
+  1.33.0 has the command only under `databricks account`.
 - [Free Edition](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations)
   has "No access to the account console or account-level APIs."
 
-So the blocker is the policy. The docs say workspace admins can
+So the blocker is the policy. An alternative would be an OAuth secret stored in
+GitHub: the docs say workspace admins can
 [add a service principal](https://docs.databricks.com/aws/en/admin/users-groups/manage-service-principals)
-and [create an OAuth secret](https://docs.databricks.com/aws/en/dev-tools/auth/oauth-m2m)
-for it, which would mean storing a secret in GitHub. Neither that nor a trial
-account has been tried.
+and [create a secret](https://docs.databricks.com/aws/en/dev-tools/auth/oauth-m2m)
+for it. Those pages do not mention Free Edition. Neither that nor a trial account
+has been tried.
