@@ -1,0 +1,66 @@
+diff --git a/apps/sample-app/client/src/App.tsx b/apps/sample-app/client/src/App.tsx
+index 3593c42..d51dc93 100644
+--- a/apps/sample-app/client/src/App.tsx
++++ b/apps/sample-app/client/src/App.tsx
+@@ -1,26 +1,31 @@
+ import {
+   Card,
+   CardContent,
+   CardHeader,
+   CardTitle,
+ } from "@databricks/appkit-ui/react";
++import { useReactTable } from "@tanstack/react-table";
+ import { getHarvestRows } from "@orchard/data";
+ import { AppHeader } from "@orchard/ui";
+ 
+ const rows = getHarvestRows();
+ 
+ export default function App() {
+   return (
+     <div className="min-h-screen">
+       <AppHeader title="Sample app" />
+       <main className="mx-auto max-w-4xl p-4 md:p-6">
+         <Card>
+           <CardHeader>
+             <CardTitle>{rows.length} harvest lots</CardTitle>
+           </CardHeader>
+-          <CardContent>The rows come from the shared data package.</CardContent>
++          <CardContent>
++            <table>
++              <tbody />
++            </table>
++          </CardContent>
+         </Card>
+       </main>
+     </div>
+   );
+ }
+diff --git a/apps/sample-app/package.json b/apps/sample-app/package.json
+index b265755..2563f5d 100644
+--- a/apps/sample-app/package.json
++++ b/apps/sample-app/package.json
+@@ -1,22 +1,23 @@
+ {
+   "name": "sample-app",
+   "version": "1.0.0",
+   "type": "module",
+   "scripts": {
+     "build": "vite build",
+     "typecheck": "tsc -b"
+   },
+   "dependencies": {
+     "@databricks/appkit": "0.84.0",
+     "@databricks/appkit-ui": "0.84.0",
+     "@orchard/data": "workspace:*",
+     "@orchard/ui": "workspace:*",
+     "lucide-react": "0.546.0",
+     "react": "19.2.4",
+-    "react-dom": "19.2.4"
++    "react-dom": "19.2.4",
++    "@tanstack/react-table": "8.20.0"
+   },
+   "devDependencies": {
+     "typescript": "5.9.3",
+     "vite": "npm:rolldown-vite@7.1.14"
+   }
+ }

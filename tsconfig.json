@@ -3,7 +3,7 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "types": ["node"],
-    // The scripts run as TypeScript, so their imports name the .ts file.
+    // Node runs the scripts as they are, so their imports name `.ts` files.
     "allowImportingTsExtensions": true,
     "noEmit": true
   },

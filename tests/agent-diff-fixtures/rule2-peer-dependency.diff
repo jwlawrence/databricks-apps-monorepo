@@ -1,0 +1,67 @@
+diff --git a/apps/sample-app/client/src/App.tsx b/apps/sample-app/client/src/App.tsx
+index 3593c42..42b5707 100644
+--- a/apps/sample-app/client/src/App.tsx
++++ b/apps/sample-app/client/src/App.tsx
+@@ -1,26 +1,41 @@
+ import {
+   Card,
+   CardContent,
+   CardHeader,
+   CardTitle,
+ } from "@databricks/appkit-ui/react";
+-import { getHarvestRows } from "@orchard/data";
+-import { AppHeader } from "@orchard/ui";
++import { getHarvestRows, type HarvestRow } from "@orchard/data";
++import {
++  AppHeader,
++  SortableTable,
++  type SortableTableColumn,
++} from "@orchard/ui";
+ 
+ const rows = getHarvestRows();
+ 
++const columns: SortableTableColumn<HarvestRow>[] = [
++  { key: "variety", header: "Variety" },
++  { key: "crates", header: "Crates", align: "right" },
++];
++
+ export default function App() {
+   return (
+     <div className="min-h-screen">
+       <AppHeader title="Sample app" />
+       <main className="mx-auto max-w-4xl p-4 md:p-6">
+         <Card>
+           <CardHeader>
+             <CardTitle>{rows.length} harvest lots</CardTitle>
+           </CardHeader>
+-          <CardContent>The rows come from the shared data package.</CardContent>
++          <CardContent>
++            <SortableTable
++              rows={rows}
++              columns={columns}
++              getRowKey={(row) => row.id}
++            />
++          </CardContent>
+         </Card>
+       </main>
+     </div>
+   );
+ }
+diff --git a/packages/ui/package.json b/packages/ui/package.json
+index 8919f1e..e993dcc 100644
+--- a/packages/ui/package.json
++++ b/packages/ui/package.json
+@@ -1,11 +1,12 @@
+ {
+   "name": "@orchard/ui",
+   "private": true,
+   "peerDependencies": {
+     "@databricks/appkit-ui": "0.84.0",
+-    "react": "^19.2.4"
++    "react": "^19.2.4",
++    "@radix-ui/react-icons": "^1.3.0"
+   },
+   "devDependencies": {
+     "react": "19.2.4"
+   }
+ }

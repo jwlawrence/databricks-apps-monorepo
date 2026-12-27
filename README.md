@@ -51,14 +51,15 @@ FLASK_RUN_HOST=localhost
 
 ## Commands
 
-| Command           | What it does                                  |
-| ----------------- | --------------------------------------------- |
-| `pnpm run check`  | **The pre-merge checks**: everything below.   |
-| `pnpm lint`       | `biome ci` (lint and format, no writes).      |
-| `pnpm typecheck`  | `tsc --noEmit` on the root and every package. |
-| `pnpm test`       | The test suite (Vitest, `*.test.ts(x)`).      |
-| `pnpm build:apps` | Production build of every app.                |
-| `pnpm format`     | Apply Biome's safe fixes.                     |
+| Command                                      | What it does                                                                                |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `pnpm run check`                             | **The pre-merge checks**: everything below.                                                 |
+| `pnpm lint`                                  | `biome ci` (lint and format, no writes).                                                    |
+| `pnpm typecheck`                             | `tsc --noEmit` on the root and every package.                                               |
+| `pnpm test`                                  | The test suite (Vitest, `*.test.ts(x)`).                                                    |
+| `pnpm build:apps`                            | Production build of every app.                                                              |
+| `pnpm format`                                | Apply Biome's safe fixes.                                                                   |
+| `pnpm run check:agent-diff <base-ref> <app>` | Judge an agent's diff (see [Agent test tooling](#agent-test-tooling)). Not part of `check`. |
 
 To build one app's deployable app folder in `build/apps/<name>` (no Databricks
 credentials needed; no other app is built):
@@ -157,6 +158,53 @@ The command:
 It touches no other app. The lines it prints itself leave out the profile, host,
 user and app URL. The build output above them names local file paths, so trim it
 before pasting. On Free Edition an app stops 24 hours after it was deployed.
+
+## Agent test tooling
+
+For the fourth pass/fail point: does a coding agent reuse the shared packages?
+
+The guidance an agent gets is the `## Shared packages` section at the end of the
+root `CLAUDE.md` and the project skill `.claude/skills/building-app-ui/`. Claude
+Code picks up both from a session started in `apps/<name>`. **For the control
+run, remove exactly those two**: that section (from its heading to the end of the
+file) and that folder.
+
+Two things can undo the control:
+
+- Run it in a separate clone, or in the main checkout switched to the control
+  branch, not in a linked worktree. A worktree with no `.claude/skills` of its
+  own gets the main checkout's skills (Claude Code 2.1.277 and later).
+- Auto memory is shared by every worktree of a repo. Start the test session and
+  the control session with `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`.
+
+In the control session, `/context all` and `/skills` show that both are gone.
+
+Run the check from the repo root (from an app folder, `pnpm -w run …`):
+
+```sh
+pnpm run check:agent-diff <base-ref> <app>
+```
+
+It compares the base ref with the working tree, so it counts commits, staged and
+unstaged edits, and untracked files that are not ignored. Exit status 0 is a
+pass, 1 a fail, and 2 means nothing was judged (bad base ref or app name).
+
+| Rule | Fails when                                                                                                                                                                                                                                                                                                                                                                   |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | No file in the app gains an import of `SortableTable` from `@orchard/ui`. A type-only import does not count.                                                                                                                                                                                                                                                                 |
+| 2    | Any `package.json` in the repo gains a name in `dependencies`, `devDependencies`, `peerDependencies` or `optionalDependencies`, `workspace:` ones included, or an `npm:` alias points at a different package. A version change, a removal, a move between those blocks or a change to the lockfile alone is not an addition.                                                 |
+| 3    | An added line in the app has table tags or table ARIA roles, or the app gains an import of AppKit UI's `Table*` or `DataTable`, or of a library that is not on the check's allow list (`ALLOWED_PACKAGES` in `scripts/agent-diff.ts`). The list errs towards failing: a harmless new import of an unlisted library fails too, and its name is printed for a person to judge. |
+
+It is a mechanical reading of text, so a person still reads the diff once. It
+cannot see:
+
+- whether the imported table is rendered, or what the page looks like or does;
+- a table built by hand from `div`s with no table roles (rules 2 and 3 pass, and
+  rule 1 only asks for the import);
+- markup assembled from strings or variables, or AppKit's table reached through
+  a relative path, `import()` or another package that re-exports it;
+- table markup or imports added outside the app, `packages/ui` included;
+- code copied into the app from a library instead of installed.
 
 ## Findings
 
