@@ -220,9 +220,6 @@ importers:
       clsx:
         specifier: 2.1.1
         version: 2.1.1
-      embla-carousel-react:
-        specifier: 8.6.0
-        version: 8.6.0(react@19.2.4)
       lucide-react:
         specifier: 0.546.0
         version: 0.546.0(react@19.2.4)
@@ -235,9 +232,6 @@ importers:
       react-dom:
         specifier: 19.2.4
         version: 19.2.4(react@19.2.4)
-      react-resizable-panels:
-        specifier: 3.0.6
-        version: 3.0.6(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       tailwind-merge:
         specifier: 3.3.1
         version: 3.3.1
@@ -321,9 +315,6 @@ importers:
       clsx:
         specifier: 2.1.1
         version: 2.1.1
-      embla-carousel-react:
-        specifier: 8.6.0
-        version: 8.6.0(react@19.2.4)
       lucide-react:
         specifier: 0.546.0
         version: 0.546.0(react@19.2.4)
@@ -336,9 +327,6 @@ importers:
       react-dom:
         specifier: 19.2.4
         version: 19.2.4(react@19.2.4)
-      react-resizable-panels:
-        specifier: 3.0.6
-        version: 3.0.6(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       tailwind-merge:
         specifier: 3.3.1
         version: 3.3.1

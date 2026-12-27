@@ -7,6 +7,6 @@ const isShared = (id: string) => id.startsWith("@orchard/");
 export default appkitServerConfig((base) => ({
   ...base,
   noExternal: [/^@orchard\//],
-  external: (id: string) =>
-    !isShared(id) && (base.external as (id: string) => boolean)(id),
+  // AppKit's base always sets `external`; only its type says it may not.
+  external: (id: string) => !isShared(id) && (base.external?.(id) ?? false),
 }));

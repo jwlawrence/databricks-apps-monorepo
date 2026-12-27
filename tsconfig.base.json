@@ -1,5 +1,6 @@
 {
-  // Shared by every app and package. Each adds its own lib, jsx and includes.
+  // Extended by the root tsconfig.json and the packages, which add their own
+  // lib, jsx and includes. Apps and the template have the AppKit scaffold's own.
   "compilerOptions": {
     "strict": true,
     "target": "es2022",
