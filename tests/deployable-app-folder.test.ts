@@ -249,7 +249,9 @@ describe.each(APPS)("the deployable app folder of %s", (app) => {
   });
 });
 
-// Builds both apps itself, so it does not depend on the folders left above.
+// Builds both apps itself, so it does not depend on the folders left above. It
+// edits theme.css and restores it; if the run is killed outright, restore that
+// file with git.
 describe("changing the theme token and rebuilding", () => {
   it(
     "changes the value in both apps' folders",
