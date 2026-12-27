@@ -7,16 +7,18 @@ spec in GitHub issue #1.
 
 ## Layout
 
-| Path                 | Contents                                                 |
-| -------------------- | -------------------------------------------------------- |
-| `apps/*`             | One Databricks App each.                                 |
-| `apps/harvest-board` | App 1: AppKit, one page with the shared header and data. |
-| `packages/*`         | Shared packages the apps import.                         |
-| `packages/data`      | `@orchard/data`: hard-coded rows, no data services.      |
-| `packages/ui`        | `@orchard/ui`: the shared theme and header.              |
-| `scripts/`           | `build-app.ts`, behind `pnpm run build:app`.             |
-| `tests/`             | Tests of the deployable app folder.                      |
-| `build/apps/<name>`  | The deployable app folders (generated, gitignored).      |
+| Path                 | Contents                                                   |
+| -------------------- | ---------------------------------------------------------- |
+| `apps/*`             | One Databricks App each.                                   |
+| `apps/harvest-board` | App 1: AppKit, one page with the shared header and data.   |
+| `apps/cider-tally`   | App 2: the shared header and a row count, no table.        |
+| `templates/*`        | Sources for `databricks apps init`, not workspace members. |
+| `packages/*`         | Shared packages the apps import.                           |
+| `packages/data`      | `@orchard/data`: hard-coded rows, no data services.        |
+| `packages/ui`        | `@orchard/ui`: the shared theme and header.                |
+| `scripts/`           | `build-app.ts`, behind `pnpm run build:app`.               |
+| `tests/`             | Tests of the deployable app folder.                        |
+| `build/apps/<name>`  | The deployable app folders (generated, gitignored).        |
 
 There is no task runner. Shared packages export TypeScript source, so they have
 no build step of their own; each app's build compiles them in.
@@ -81,6 +83,25 @@ fixes.
 
 Every app must define `build` and `typecheck` scripts, and every shared package
 a `typecheck` script; the checks fail otherwise.
+
+## Adding an app from the template
+
+`templates/orchard-app` is app 1 without the data list: the shared header, the
+theme and a row count. From the repository root:
+
+```sh
+databricks apps init --template templates/orchard-app --name <app-name> \
+  --output-dir apps --skip-install --profile <profile>
+pnpm install
+pnpm run build:app <app-name>
+```
+
+Then add the name to `APPS` in `tests/deployable-app-folder.test.ts` and a row
+to the layout table, and commit. The first build writes the app's
+`appkit.plugins.json`; commit that too, and the change to `pnpm-lock.yaml`.
+The name is lowercase letters, digits and hyphens.
+
+`init` writes your profile name to the app's `.env`, which is gitignored.
 
 ## The deployable app folder
 
@@ -202,3 +223,48 @@ The build rewrites a tracked file: `prebuild` runs `appkit plugin sync`, which
 regenerates `appkit.plugins.json` in its own format (and puts
 `{{.projectName}}` back in one description). The generated form is committed and
 Biome skips that file.
+
+### What must a custom template contain, and can it reference workspace packages?
+
+**Yes, it can reference workspace packages**, if `init` skips its install and
+writes into `apps/`. App 2 was created with:
+
+```sh
+databricks apps init --template templates/orchard-app --name cider-tally \
+  --output-dir apps --skip-install --profile <profile>
+```
+
+`workspace:*` ranges are copied through as text, and a `pnpm install` at the
+root then links them. Without `--skip-install`, `init` stops before writing
+anything: `template has no pnpm-lock.yaml required by "pnpm install
+--frozen-lockfile"`. A workspace member has no lockfile of its own. Whether
+`init`'s install could work with one was not tried. No file in app 2 was edited
+by hand afterwards.
+
+What a template needs, from the CLI 1.33.0 source and these runs:
+
+- **A `package.json`** marks it as a Node project. No template manifest is
+  required. Without `appkit.plugins.json`, `init` offers no plugins, and the
+  first build writes a manifest identical to app 1's.
+- **Placeholders** are Go templates (`{{.projectName}}`,
+  `{{.appDescription}}`, `{{.profile}}`, `{{.workspaceHost}}`). They are filled
+  in every file with a text extension, and in any file ending `.tmpl`, which is
+  stripped. `.webmanifest` is not a text extension, so it needs `.tmpl`.
+- **A file that fails to parse** as a template, such as JSX with `style={{...}}`,
+  is copied unfilled with only a warning.
+- **Renamed files:** `_env` becomes `.env` and `_gitignore` becomes
+  `.gitignore`. The root `.gitignore` would untrack an `.env.tmpl`.
+- **`databricks.yml.tmpl`** names the app. It has no `workspace.host`, so there
+  is nothing to remove afterwards.
+- **A `packageManager` pin.** Without one, `init` adds `pnpm@11.0.8`, even with
+  `--skip-install`. The template declares the root's pin, which `init` keeps, so
+  change the two together.
+- **Not copied:** `CLAUDE.md`, `AGENTS.md`, `docs/`, `dist/`, `node_modules/`
+  and anything the template's `_gitignore` matches. Agent context cannot travel
+  in a template under those first two names.
+
+With `--skip-install`, `appkit setup --write` does not run, so app 2 has no
+`CLAUDE.md`. `init` only printed a tip about installing Databricks agent skills.
+
+The template is a second copy of app 1's scaffolding. Nothing keeps the two in
+step, and the template is only type-checked and tested through apps made from it.

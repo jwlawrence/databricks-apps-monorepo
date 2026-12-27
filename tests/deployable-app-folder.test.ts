@@ -19,9 +19,10 @@ import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
 /** Apps under test. A new app joins the seam by adding its name. */
-const APPS = ["harvest-board"];
+const APPS = ["harvest-board", "cider-tally"];
 
 const repo = path.resolve(import.meta.dirname, "..");
+const theme = path.join(repo, "packages/ui/src/theme.css");
 const outputRoot = path.join(repo, "build", "apps");
 const MINUTE = 60_000;
 
@@ -101,11 +102,8 @@ function textOf(dir: string, ...extensions: string[]): string {
 
 /** The brand color as the shared UI package defines it. */
 function brandColor(): string {
-  const theme = readFileSync(
-    path.join(repo, "packages/ui/src/theme.css"),
-    "utf8",
-  );
-  const value = theme.match(/--orchard-brand:\s*(#[0-9a-f]{6});/)?.[1];
+  const css = readFileSync(theme, "utf8");
+  const value = css.match(/--orchard-brand:\s*(#[0-9a-f]{6});/)?.[1];
   if (!value) throw new Error("theme.css defines no --orchard-brand color");
   return value;
 }
@@ -249,4 +247,46 @@ describe.each(APPS)("the deployable app folder of %s", (app) => {
       MINUTE,
     );
   });
+});
+
+// Builds both apps itself, so it does not depend on the folders left above.
+describe("changing the theme token and rebuilding", () => {
+  it(
+    "changes the value in both apps' folders",
+    () => {
+      const original = readFileSync(theme, "utf8");
+      const before = `--orchard-brand:${brandColor()}`;
+      // Six digits that a CSS minifier cannot shorten, and not the real color.
+      const after = "--orchard-brand:#7a3e9d";
+      expect(before).not.toBe(after);
+
+      const stylesAfterBuilding = () =>
+        APPS.map((app) => {
+          const { status, output } = buildApp(app);
+          expect(status, output).toBe(0);
+          return textOf(path.join(outputRoot, app, "client/dist"), ".css");
+        });
+
+      try {
+        for (const styles of stylesAfterBuilding()) {
+          expect(styles).toContain(before);
+          expect(styles).not.toContain(after);
+        }
+
+        writeFileSync(
+          theme,
+          original.replace(/(--orchard-brand:\s*)#[0-9a-f]{6};/, "$1#7a3e9d;"),
+        );
+        for (const styles of stylesAfterBuilding()) {
+          expect(styles).toContain(after);
+          expect(styles).not.toContain(before);
+        }
+      } finally {
+        writeFileSync(theme, original);
+        // No folder built with the test color is left behind to be deployed.
+        rmSync(outputRoot, { recursive: true, force: true });
+      }
+    },
+    20 * MINUTE,
+  );
 });
