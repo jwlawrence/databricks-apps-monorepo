@@ -1,0 +1,33 @@
+diff --git a/apps/sample-app/client/src/App.tsx b/apps/sample-app/client/src/App.tsx
+index 3593c42..a4abfdb 100644
+--- a/apps/sample-app/client/src/App.tsx
++++ b/apps/sample-app/client/src/App.tsx
+@@ -1,26 +1,27 @@
+ import {
+   Card,
+   CardContent,
+   CardHeader,
+   CardTitle,
+ } from "@databricks/appkit-ui/react";
+ import { getHarvestRows } from "@orchard/data";
+-import { AppHeader } from "@orchard/ui";
++import { AppHeader, type SortableTableColumn } from "@orchard/ui";
++import type { SortableTable } from "@orchard/ui";
+ 
+ const rows = getHarvestRows();
+ 
+ export default function App() {
+   return (
+     <div className="min-h-screen">
+       <AppHeader title="Sample app" />
+       <main className="mx-auto max-w-4xl p-4 md:p-6">
+         <Card>
+           <CardHeader>
+             <CardTitle>{rows.length} harvest lots</CardTitle>
+           </CardHeader>
+           <CardContent>The rows come from the shared data package.</CardContent>
+         </Card>
+       </main>
+     </div>
+   );
+ }

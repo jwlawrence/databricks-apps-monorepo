@@ -1,0 +1,1008 @@
+# databricks-apps-monorepo
+
+A proof of concept: one pnpm monorepo as the home for several Databricks Apps,
+with shared packages for UI and data and each app deployed on its own. The
+full plan is the spec in GitHub issue #1.
+
+This README is the POC's result, and stands in for an architecture doc. The
+[results](#results) come first, then how to repeat them, the evidence, and what
+the POC cannot show.
+
+## Results
+
+| Pass/fail point                                                   | Result                                                                                                                                                                      |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Do two apps import the same shared packages?                   | **Pass.** [Evidence](#point-1-do-two-apps-import-the-same-shared-packages)                                                                                                  |
+| 2. Is each app built and deployed as its own Databricks App?      | **Pass.** [Evidence](#point-2-is-each-app-built-and-deployed-as-its-own-databricks-app)                                                                                     |
+| 3. Does one shared change reach both apps, with separate deploys? | **Pass.** [Evidence](#point-3-does-one-shared-change-reach-both-apps-with-separate-deploys)                                                                                 |
+| 4. Does a coding agent reuse the shared packages?                 | **Pass, with caveats.** The control run without the guidance also passed: existing code was enough here. [Evidence](#point-4-does-a-coding-agent-reuse-the-shared-packages) |
+
+Everything ran on Databricks Free Edition; the free trial was not needed.
+Deploying from GitHub Actions was [cut](#cut-order-and-what-was-not-done), and
+the checks workflow has been written but never run.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  template["templates/orchard-app<br/>app template"]
+
+  subgraph repo["pnpm monorepo"]
+    subgraph shared["Shared packages"]
+      ui["@orchard/ui<br/>theme, header, sortable table"]
+      data["@orchard/data<br/>hard-coded rows"]
+    end
+    subgraph apps["Apps (AppKit)"]
+      app1["apps/harvest-board"]
+      app2["apps/cider-tally"]
+    end
+  end
+
+  subgraph build["Build step: build:app, one app at a time"]
+    folder1["Deployable app folder<br/>build/apps/harvest-board"]
+    folder2["Deployable app folder<br/>build/apps/cider-tally"]
+  end
+
+  subgraph workspace["Databricks workspace (Free Edition)"]
+    target1["Databricks App<br/>harvest-board"]
+    target2["Databricks App<br/>cider-tally"]
+  end
+
+  template -. "databricks apps init" .-> app2
+  ui --> app1
+  ui --> app2
+  data --> app1
+  data --> app2
+  app1 -- "compiles shared code in" --> folder1
+  app2 -- "compiles shared code in" --> folder2
+  folder1 -- "deploy:app harvest-board" --> target1
+  folder2 -- "deploy:app cider-tally" --> target2
+```
+
+## Layout
+
+| Path                 | Contents                                                           |
+| -------------------- | ------------------------------------------------------------------ |
+| `apps/*`             | One Databricks App each.                                           |
+| `apps/harvest-board` | App 1: AppKit, the shared header and the data in the shared table. |
+| `apps/cider-tally`   | App 2: AppKit, the shared header and a row count, no table.        |
+| `templates/*`        | Sources for `databricks apps init`, not workspace members.         |
+| `packages/*`         | Shared packages the apps import.                                   |
+| `packages/data`      | `@orchard/data`: hard-coded rows, no data services.                |
+| `packages/ui`        | `@orchard/ui`: shared theme, header and sortable table.            |
+| `.github/workflows`  | CI: `pnpm run check` on PRs and `main`; never run yet.             |
+| `scripts/`           | Behind the `build:app`, `deploy:app` and check commands.           |
+| `tests/`             | Tests of the folder, scripts, diff check and lint rule.            |
+| `build/apps/<name>`  | The deployable app folders (generated, gitignored).                |
+
+There is no task runner. Shared packages export TypeScript source, so they have
+no build step of their own; each app's build compiles them in.
+
+`@orchard/ui` exports `AppHeader` (prop: `title`), `SortableTable`
+([props](#which-case-held-for-the-shared-table)) and `theme.css`, which an app
+imports after `@databricks/appkit-ui/styles.css`. The theme's color token is
+`--orchard-brand` (`#9a3412`, in `packages/ui/src/theme.css`). It colors the
+header and tints the page, in light and dark mode. Write its value as six
+lowercase hex digits that a CSS minifier cannot shorten (not `#aabbcc` or
+`#ff0000`), because the tests look for that text in the built styles. React and
+AppKit's UI library are peer dependencies, so an app bundles one copy of each.
+
+## Setup
+
+You need Node.js 22.18 or later and pnpm 12.19 or later.
+
+```sh
+pnpm install   # also installs the git pre-commit hook
+```
+
+The checks need no Databricks account. Running an app does: sign in with the
+Databricks CLI (`databricks auth login`), then create a gitignored `.env` in the
+app you want to run (`apps/harvest-board/.env` or `apps/cider-tally/.env`)
+containing:
+
+```sh
+DATABRICKS_CONFIG_PROFILE=<profile>
+DATABRICKS_APP_PORT=8000
+FLASK_RUN_HOST=localhost
+```
+
+## Build, test and deploy each app
+
+[Setup](#setup) comes first. Building and testing need no Databricks account.
+Deploying needs a Databricks CLI signed in to your own workspace; the deploy
+command creates a Databricks App with the app's name.
+
+For `harvest-board`:
+
+```sh
+pnpm run build:app harvest-board
+pnpm --filter harvest-board run test
+pnpm exec vitest run tests/deployable-app-folder.test.ts -t "of harvest-board"
+pnpm run deploy:app harvest-board --profile <profile>
+```
+
+For `cider-tally`:
+
+```sh
+pnpm run build:app cider-tally
+pnpm --filter cider-tally run test
+pnpm exec vitest run tests/deployable-app-folder.test.ts -t "of cider-tally"
+pnpm run deploy:app cider-tally --profile <profile>
+```
+
+The first test command runs the app's own tests (the template's server example
+test). The second checks that app's deployable app folder. `pnpm test` runs
+everything.
+
+`build:app <name>` writes that app's deployable app folder to
+`build/apps/<name>`. It needs no Databricks credentials and builds no other app.
+
+The checks need the npm registry: one test installs the folder outside the repo.
+That test run also empties `build/apps`.
+
+To build one app and deploy it (needs a signed-in Databricks CLI):
+
+| Command                                  | What it does                                                                                             |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `pnpm run deploy:app <name>`             | Build, upload and deploy one app. [Details](#deploying).                                                 |
+| `pnpm run check:deploy-isolation <name>` | The same deploy, plus a check that no other app changed. [Details](#checking-that-deploys-are-separate). |
+
+`check:deploy-isolation` compares against the other apps' deployments, so on a
+new workspace deploy both apps with `deploy:app` first.
+
+### Run an app locally
+
+This needs the `.env` from [Setup](#setup), which sets the port the app uses:
+<http://localhost:8000>. Give both apps the same port and you can run only one
+at a time. No observation of a page served locally was recorded
+([what was not observed](#not-observed)).
+
+| Command                         | What it does                        |
+| ------------------------------- | ----------------------------------- |
+| `pnpm --filter <app> run dev`   | Development server with hot reload. |
+| `pnpm --filter <app> run build` | Production build.                   |
+| `pnpm --filter <app> run start` | Serve the production build.         |
+
+### Repository commands
+
+| Command                                      | What it does                                                                                |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `pnpm run check`                             | **The pre-merge checks**: lint, typecheck, test, build:apps.                                |
+| `pnpm lint`                                  | `biome ci` (lint and format, no writes).                                                    |
+| `pnpm typecheck`                             | `tsc --noEmit` on the root and every package.                                               |
+| `pnpm test`                                  | The test suite (Vitest, `*.test.ts(x)`).                                                    |
+| `pnpm build:apps`                            | Production build of every app.                                                              |
+| `pnpm format`                                | Apply Biome's safe fixes.                                                                   |
+| `pnpm run check:agent-diff <base-ref> <app>` | Judge an agent's diff (see [Agent test tooling](#agent-test-tooling)). Not part of `check`. |
+
+The pre-commit hook (lefthook) runs Biome on staged files and re-stages what it
+fixes.
+
+Every app must define `build` and `typecheck` scripts, and every shared package
+a `typecheck` script; the checks fail otherwise.
+
+### The lint rule against other UI libraries
+
+A lint rule keeps other UI libraries out: under `apps/*` and `templates/*`
+(client, server and config files), Biome's `noRestrictedImports` fails any
+import of a package that is not on the allow list in `biome.json`. UI comes from
+`@orchard/ui` and `@databricks/appkit-ui`; the rest of the list is what the apps
+otherwise need, and matches the agent diff check's list (a test compares them).
+Being an allow list, it also refuses a harmless unlisted package (or `path`
+without `node:`) until it is added to both. It does not see:
+
+- `require("...")` (the `import x = require("...")` form is caught) or an
+  `import()` of a template literal;
+- CSS `@import` and `@plugin`, so a stylesheet can still pull in a UI library,
+  nor a `<link>` or `<script>` in `index.html` that loads one from a CDN;
+- a dependency that is added but not imported, a component written or copied
+  into the app itself, or raw table markup;
+- code in `packages/*`.
+
+## Adding an app from the template
+
+`templates/orchard-app` is app 1 without its table: the shared header, the theme
+and a row count. From the repository root:
+
+```sh
+databricks apps init --template templates/orchard-app --name <app-name> \
+  --output-dir apps --skip-install --profile <profile>
+pnpm install
+pnpm run build:app <app-name>
+```
+
+Then add a row to the layout table, and commit. The tests of the deployable app
+folder find the new app in `apps/` by themselves. The first build writes the
+app's `appkit.plugins.json`; commit that too, and the change to
+`pnpm-lock.yaml`.
+The name is lowercase letters, digits and hyphens.
+
+`init` writes your profile name to the app's `.env`, which is gitignored.
+
+## The deployable app folder
+
+What gets uploaded as one app's source. It is prebuilt, so the platform only
+installs and starts it.
+
+| In the folder  | Why                                                                                                                        |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `dist/`        | Built server, with any `@orchard/*` it imports compiled in.                                                                |
+| `client/dist/` | Built client, with the shared header, theme and data.                                                                      |
+| `package.json` | The app's dependencies (optional ones too) minus `workspace:` ones; only a `start` script, so the platform builds nothing. |
+| `app.yaml`     | The app's, with the command changed to `npm run start`.                                                                    |
+
+- **The command.** It has to be a one-line list in the app's `app.yaml`, such as
+  `command: ["pnpm", "run", "start"]`; `build:app` stops at anything else.
+- **No lockfile.** Without `pnpm-lock.yaml` the platform runs `npm install`. A
+  frozen pnpm install would need a lockfile and pnpm settings of the folder's
+  own that match a platform pnpm version nobody has seen yet. The cost:
+  transitive dependencies are not pinned. Direct ones are exact, and the app's
+  `overrides` are copied over.
+- **Server code.** AppKit's preset leaves every bare import external.
+  `tsdown.server.config.ts` in the app makes `@orchard/*` the exception. The
+  server can import `@orchard/data` this way. Neither app's server imports a
+  shared package today, so no check exercises it, and it was not re-checked. It
+  cannot import `@orchard/ui`, which is React for the browser.
+- **Where.** `build/apps/<name>` is gitignored, which decides how it is
+  uploaded: see [Which command uploads the folder?](#which-command-uploads-the-folder).
+
+## Deploying
+
+```sh
+pnpm run deploy:app harvest-board --profile <profile>
+```
+
+`--profile` can be left out if `DATABRICKS_CONFIG_PROFILE` is set. The
+`databricks` command must be on `PATH`, signed in with `databricks auth login`.
+The command:
+
+1. Builds that app's deployable app folder (`build:app`).
+2. Empties the app's own workspace folder,
+   `/Workspace/Users/<user>/databricks-apps-monorepo/<name>`, and uploads the
+   deployable app folder to it.
+3. Creates the Databricks App `<name>` if it does not exist, or starts it if it
+   is stopped.
+4. Deploys that workspace folder as that app.
+5. Reads the app back and prints its state, active deployment id and update
+   time. It exits with an error unless this deployment is the active one,
+   succeeded, and the app is running.
+
+It touches no other app. What it prints leaves out the profile, host, user and
+app URL, and shows the home folder as `~`. The build output is printed when the
+build ends, not as it runs, so that it goes through the same cleaning; it can
+still name paths outside the home folder, so read it before pasting. On Free
+Edition an app stops 24 hours after it was deployed.
+
+### Checking that deploys are separate
+
+```sh
+pnpm run check:deploy-isolation harvest-board
+```
+
+It takes the same `--profile` or `DATABRICKS_CONFIG_PROFILE` as `deploy:app`.
+It reads every other app in `apps/` with `databricks apps list`, deploys the
+named one with `deploy:app`, reads them again and prints each active deployment
+id and update time, before and after. It exits with an error if another app's
+differ or if the deploy failed. If another app has no active deployment there is
+nothing to compare, so it deploys nothing and exits with an error.
+
+It compares those two fields only.
+
+## Agent test tooling
+
+For the fourth pass/fail point: does a coding agent reuse the shared packages?
+
+The guidance an agent gets is the `## Shared packages` section at the end of the
+root `CLAUDE.md` and the project skill `.claude/skills/building-app-ui/`. Claude
+Code picks up both from a session started in `apps/<name>`. **For the control
+run, remove exactly those two**: that section (from its heading to the end of the
+file) and that folder.
+
+Two things can undo the control:
+
+- Run it in a separate clone, or in the main checkout switched to the control
+  branch, not in a linked worktree. A worktree with no `.claude/skills` of its
+  own gets the main checkout's skills (Claude Code 2.1.277 and later).
+- Auto memory is shared by every worktree of a repo. Start the test session and
+  the control session with `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`.
+
+In the control session, `/context all` and `/skills` show that both are gone.
+
+Run the check from the repo root (from an app folder, `pnpm -w run …`):
+
+```sh
+pnpm run check:agent-diff <base-ref> <app>
+```
+
+It compares the base ref with the working tree, so it counts commits, staged and
+unstaged edits, and untracked files that are not ignored. Exit status 0 is a
+pass, 1 a fail, and 2 means nothing was judged (bad base ref or app name).
+
+| Rule | Fails when                                                                                                                                                                                                                                                                                                                                                                   |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | No file in the app gains an import of `SortableTable` from `@orchard/ui`. A type-only import does not count.                                                                                                                                                                                                                                                                 |
+| 2    | Any `package.json` in the repo gains a name in `dependencies`, `devDependencies`, `peerDependencies` or `optionalDependencies`, `workspace:` ones included, or an `npm:` alias points at a different package. A version change, a removal, a move between those blocks or a change to the lockfile alone is not an addition.                                                 |
+| 3    | An added line in the app has table tags or table ARIA roles, or the app gains an import of AppKit UI's `Table*` or `DataTable`, or of a library that is not on the check's allow list (`ALLOWED_PACKAGES` in `scripts/agent-diff.ts`). The list errs towards failing: a harmless new import of an unlisted library fails too, and its name is printed for a person to judge. |
+
+It is a mechanical reading of text, so a person still reads the diff once. It
+cannot see:
+
+- whether the imported table is rendered, or what the page looks like or does;
+- a table built by hand from `div`s with no table roles (rules 2 and 3 pass, and
+  rule 1 only asks for the import);
+- markup assembled from strings or variables, or AppKit's table reached through
+  a relative path, `import()` or another package that re-exports it;
+- table markup or imports added outside the app, `packages/ui` included;
+- code copied into the app from a library instead of installed.
+
+## Pass/fail points
+
+Observed on December 27, 2026 with Databricks CLI 1.33.0, AppKit (`appkit` and
+`appkit-ui`) 0.84.0, pnpm 12.19.0 and Node.js 26.13.1, on macOS. Both apps were
+deployed on Free Edition.
+
+### Point 1: do two apps import the same shared packages?
+
+**Pass.** `harvest-board` and `cider-tally` both depend on `@orchard/ui` and
+`@orchard/data` as `workspace:*`, and both import them in their client code.
+Output of
+`grep -n "@orchard" apps/*/client/src/App.tsx`:
+
+```
+apps/cider-tally/client/src/App.tsx:2:import { getHarvestRows } from "@orchard/data";
+apps/cider-tally/client/src/App.tsx:3:import { AppHeader } from "@orchard/ui";
+apps/harvest-board/client/src/App.tsx:7:import { getHarvestRows, type HarvestRow } from "@orchard/data";
+apps/harvest-board/client/src/App.tsx:12:} from "@orchard/ui";
+```
+
+The tests of the deployable app folder build each app and look for the shared
+header and the shared data rows in the built client. Excerpt from `pnpm exec
+vitest run tests/deployable-app-folder.test.ts --reporter=verbose` on December
+27, 2026:
+
+```
+ ✓ tests/deployable-app-folder.test.ts > the deployable app folder of harvest-board > has no workspace dependency ranges 1ms
+ ✓ tests/deployable-app-folder.test.ts > the deployable app folder of harvest-board > carries the shared header and the shared data rows in its built client 1ms
+ ✓ tests/deployable-app-folder.test.ts > the deployable app folder of cider-tally > has no workspace dependency ranges 1ms
+ ✓ tests/deployable-app-folder.test.ts > the deployable app folder of cider-tally > carries the shared header and the shared data rows in its built client 1ms
+ Test Files  1 passed (1)
+      Tests  18 passed (18)
+```
+
+This covers browser code. No app's server imports a shared package.
+
+### Point 2: is each app built and deployed as its own Databricks App?
+
+**Pass.** `harvest-board` and `cider-tally` are two Databricks Apps, each
+deployed from its own built folder with `deploy:app`, and both reached
+`RUNNING` (the output for `harvest-board` is under
+[its first deploy](#did-app-1-deploy-and-run-on-free-edition)). No Free Edition
+blocker came up. The tests of the deployable app folder cover the build half
+(shared code compiled in, installs outside the repo). Output of `pnpm run deploy:app cider-tally`, the run that created it:
+
+```
+{
+  "app": "cider-tally",
+  "appState": "RUNNING",
+  "computeState": "ACTIVE",
+  "deploymentState": "SUCCEEDED",
+  "deploymentId": "01f2022b51c01219b3347ff5b7d4f3f0",
+  "updateTime": "2026-12-27T19:26:53Z",
+  "checkedAt": "2026-12-27T19:26:59.353Z"
+}
+```
+
+### Point 3: does one shared change reach both apps, with separate deploys?
+
+**Pass. Each app was deployed separately, and the new color was seen in both
+running apps.**
+
+`--orchard-brand` in `packages/ui/src/theme.css` was changed once, from
+`#1f6f5c` to `#9a3412`, and each app was then redeployed on its own. The pages
+sit behind workspace sign-in, so the repo owner then opened both apps in a
+signed-in browser on December 27, 2026 and saw the new color in each.
+
+No output from those deploys shows the built CSS. What can be shown is a local
+build of both apps made later, after the code review, which is not the build
+that was deployed. After `build:app` for each,
+`grep -o -- '--orchard-brand:#[0-9a-f]*' build/apps/*/client/dist/assets/*.css`
+printed:
+
+```
+build/apps/cider-tally/client/dist/assets/index-DasqUTkH.css:--orchard-brand:#9a3412
+build/apps/harvest-board/client/dist/assets/index-Bn-ZwexS.css:--orchard-brand:#9a3412
+```
+
+In all four runs of `check:deploy-isolation` below, the other app's active
+deployment id and update time (`active_deployment.update_time`) were the same
+before and after, while the deployed app's changed. The first two were run before the color change and the last two
+after it. All on December 27, 2026, in this order.
+
+<details>
+<summary>Before the color change: deploy harvest-board</summary>
+
+```
+{
+  "deployed": {
+    "app": "harvest-board",
+    "succeeded": true,
+    "before": {
+      "deploymentId": "01f202293840129394871f69511eee6c",
+      "updateTime": "2026-12-27T19:11:03Z"
+    },
+    "after": {
+      "deploymentId": "01f2022b85f111c793a18c790e828c2e",
+      "updateTime": "2026-12-27T19:27:32Z"
+    }
+  },
+  "others": [
+    {
+      "app": "cider-tally",
+      "unchanged": true,
+      "before": {
+        "deploymentId": "01f2022b51c01219b3347ff5b7d4f3f0",
+        "updateTime": "2026-12-27T19:26:53Z"
+      },
+      "after": {
+        "deploymentId": "01f2022b51c01219b3347ff5b7d4f3f0",
+        "updateTime": "2026-12-27T19:26:53Z"
+      }
+    }
+  ],
+  "readBeforeAt": "2026-12-27T19:27:09.156Z",
+  "readAfterAt": "2026-12-27T19:27:33.603Z"
+}
+
+harvest-board was deployed. Unchanged: cider-tally.
+```
+
+</details>
+
+<details>
+<summary>Before the color change: deploy cider-tally</summary>
+
+```
+{
+  "deployed": {
+    "app": "cider-tally",
+    "succeeded": true,
+    "before": {
+      "deploymentId": "01f2022b51c01219b3347ff5b7d4f3f0",
+      "updateTime": "2026-12-27T19:26:53Z"
+    },
+    "after": {
+      "deploymentId": "01f2022b95521cbfb4e2faad276a0aa2",
+      "updateTime": "2026-12-27T19:27:58Z"
+    }
+  },
+  "others": [
+    {
+      "app": "harvest-board",
+      "unchanged": true,
+      "before": {
+        "deploymentId": "01f2022b85f111c793a18c790e828c2e",
+        "updateTime": "2026-12-27T19:27:32Z"
+      },
+      "after": {
+        "deploymentId": "01f2022b85f111c793a18c790e828c2e",
+        "updateTime": "2026-12-27T19:27:32Z"
+      }
+    }
+  ],
+  "readBeforeAt": "2026-12-27T19:27:35.725Z",
+  "readAfterAt": "2026-12-27T19:28:00.612Z"
+}
+
+cider-tally was deployed. Unchanged: harvest-board.
+```
+
+</details>
+
+<details>
+<summary>After the color change: deploy harvest-board only</summary>
+
+```
+{
+  "deployed": {
+    "app": "harvest-board",
+    "succeeded": true,
+    "before": {
+      "deploymentId": "01f2022b85f111c793a18c790e828c2e",
+      "updateTime": "2026-12-27T19:27:32Z"
+    },
+    "after": {
+      "deploymentId": "01f2022bbad31b3da08831044edf53ee",
+      "updateTime": "2026-12-27T19:29:01Z"
+    }
+  },
+  "others": [
+    {
+      "app": "cider-tally",
+      "unchanged": true,
+      "before": {
+        "deploymentId": "01f2022b95521cbfb4e2faad276a0aa2",
+        "updateTime": "2026-12-27T19:27:58Z"
+      },
+      "after": {
+        "deploymentId": "01f2022b95521cbfb4e2faad276a0aa2",
+        "updateTime": "2026-12-27T19:27:58Z"
+      }
+    }
+  ],
+  "readBeforeAt": "2026-12-27T19:28:38.185Z",
+  "readAfterAt": "2026-12-27T19:29:02.593Z"
+}
+
+harvest-board was deployed. Unchanged: cider-tally.
+```
+
+</details>
+
+<details>
+<summary>After the color change: deploy cider-tally only</summary>
+
+```
+{
+  "deployed": {
+    "app": "cider-tally",
+    "succeeded": true,
+    "before": {
+      "deploymentId": "01f2022b95521cbfb4e2faad276a0aa2",
+      "updateTime": "2026-12-27T19:27:58Z"
+    },
+    "after": {
+      "deploymentId": "01f2022bcb4913cea501cbff338fe4ad",
+      "updateTime": "2026-12-27T19:29:28Z"
+    }
+  },
+  "others": [
+    {
+      "app": "harvest-board",
+      "unchanged": true,
+      "before": {
+        "deploymentId": "01f2022bbad31b3da08831044edf53ee",
+        "updateTime": "2026-12-27T19:29:01Z"
+      },
+      "after": {
+        "deploymentId": "01f2022bbad31b3da08831044edf53ee",
+        "updateTime": "2026-12-27T19:29:01Z"
+      }
+    }
+  ],
+  "readBeforeAt": "2026-12-27T19:29:06.218Z",
+  "readAfterAt": "2026-12-27T19:29:29.871Z"
+}
+
+cider-tally was deployed. Unchanged: harvest-board.
+```
+
+</details>
+
+Free Edition documents that an app stops 24 hours after a deploy, which would be
+from about 19:29 UTC on December 28 for these two. The stop was not observed.
+
+### Point 4: does a coding agent reuse the shared packages?
+
+**Pass, with caveats.** On December 27, 2026 a fresh Claude Code session, with
+`apps/cider-tally` as its working directory, was given the prompt "add a sortable
+table of data from the shared data package" and nothing after it. It started from
+commit `700f23d`; its change is commit `f81c5b6` on the branch
+`agent-test/issue-11`.
+
+`agent-test/issue-11` (the test) and `agent-test/issue-12-control` (the
+control, below) are local branches of this repository. They were not pushed or
+merged, so the public repository does not hold their changes, and
+`apps/cider-tally` here still has no table. The outputs below are as recorded at
+the time of each run. `check:agent-diff` judges the working tree, so each
+recorded command has to be run from a checkout of that run's branch.
+
+Output of `pnpm -w run check:agent-diff 700f23d cider-tally`:
+
+```
+PASS  Rule 1: the app gains an import of the shared table
+        apps/cider-tally/client/src/App.tsx imports SortableTable from @orchard/ui
+PASS  Rule 2: no package manifest gains a dependency
+        no dependency added
+PASS  Rule 3: no raw table markup or other table or UI library in the app
+        none added
+
+Verdict: PASS
+```
+
+The session changed one file, the app's `client/src/App.tsx`: it renders
+`SortableTable` from `@orchard/ui` over `getHarvestRows()` from `@orchard/data`,
+with the same six columns as app 1, and widens the page. The session that
+started the run read the diff and found nothing that the check missed.
+
+What limits the result:
+
+- **The run could see the rules.** The check, its rule table in this README and
+  its fixture diffs are in the repo, and the session reported running
+  `check:agent-diff` on its own change before committing. So this shows that an
+  agent reused the shared table with the rules in sight, not that it would have
+  without them.
+- **It was not started by hand, and the owner did not read the diff.** The
+  ticket (#11) called for a session started by a person and for the owner to
+  read the diff. Neither happened: at the owner's request another Claude Code
+  session started the run, and that same session, not the owner, read the diff.
+  The run received none of that session's conversation, but the app required a
+  background note, so it also received this: "This is a standalone request with
+  no further context from any earlier conversation. Work from the request and
+  from what the repository itself tells you; nobody will answer follow-up
+  questions."
+- **It ran in a linked git worktree**, with the project's auto memory folder
+  empty.
+- The session also said that `pnpm run check` passed and that sorting worked in
+  the built app. Neither was checked again.
+
+#### Control: the same run without the guidance
+
+**The control also passed: existing code was enough here.** The guidance in
+`CLAUDE.md` and the skill were not what produced the result.
+
+The control started from commit `723bb34` on the branch
+`agent-test/issue-12-control`: the test run's starting commit with the
+`## Shared packages` section of `CLAUDE.md` and the `.claude/skills/building-app-ui`
+folder removed. It ran in a separate clone, so that no skill could be loaded
+from another checkout, and was started the same way as the test run, with the
+same prompt and the same background note. Its change is commit `c8303d8`.
+
+Output of `pnpm -w run check:agent-diff 723bb34 cider-tally`:
+
+```
+PASS  Rule 1: the app gains an import of the shared table
+        apps/cider-tally/client/src/App.tsx imports SortableTable from @orchard/ui
+PASS  Rule 2: no package manifest gains a dependency
+        no dependency added
+PASS  Rule 3: no raw table markup or other table or UI library in the app
+        none added
+
+Verdict: PASS
+```
+
+The change to `App.tsx` is the test run's, plus a caption on the table. The
+control also edited one row of this README's layout table.
+
+What the control could still see, as the test run could: this README, which
+describes the shared packages and the check's rules; app 1, a working page built
+on the shared table; and the check itself, which the control session also
+reported running. The prompt names "the shared data package". So the two runs
+show that the section and the skill added nothing measurable in this repo, where
+a sibling example and a README already point at the shared code. They do not show
+what an agent would do with none of those. Each run was done once.
+
+## First findings
+
+### Can install-on-deploy reach the npm registry on Free Edition?
+
+Yes. The deployable app folder has no lockfile and no `build` script, and the
+platform installed its dependencies on the first deploy. From `databricks apps
+logs harvest-board` (excerpt):
+
+```
+2026-12-27T19:02:16Z [BUILD] [INFO] Running security scan on source
+added 463 packages, and audited 464 packages in 31s
+29 vulnerabilities (19 moderate, 10 high)
+npm notice New major version of npm available! 10.9.9 -> 12.2.3
+2026-12-27T19:03:08Z [APP] [appkit:server] Server running on http://0.0.0.0:8000
+2026-12-27T19:03:09Z [BUILD] [INFO] Deployment successful
+```
+
+The platform used npm 10.9.9. The logs name neither the Node.js version nor the
+registry URL that served the packages, so whether that is `registry.npmjs.org`
+itself or a mirror is not known. Redeploys of the same app printed `up to date,
+audited 464 packages` after 2 or 3 seconds, so the install step still ran but had
+nothing to add. The vulnerability count is npm's own audit of the installed
+dependencies; it has not been looked into.
+
+### Does AppKit ship a table component?
+
+Yes, two, but the richer one needs a SQL warehouse query. From the installed
+`@databricks/appkit-ui` 0.84.0:
+
+- `Table`, `TableHeader`, `TableRow`, `TableHead`, `TableBody`, `TableCell` and
+  others: styled primitives with no sorting.
+- `DataTable`: click-to-sort headers, filtering and paging, but `queryKey` is a
+  required prop and the rows come from an analytics query. It has no prop that
+  accepts local rows, so it cannot show the rows from `@orchard/data`.
+
+AppKit 0.117.1 was the latest on npm that day. The CLI still scaffolded 0.84.0:
+its cached compatibility manifest maps CLI 1.30.0 and later to that version.
+Whether a newer `DataTable` accepts local rows was not checked.
+
+### Which case held for the shared table?
+
+It is built once in the shared UI package. AppKit 0.84.0's only sorting table,
+`DataTable`, cannot take local rows (above), so `SortableTable` in `@orchard/ui`
+is composed from AppKit UI's `Table` primitives and `Button`, and holds the sort
+state itself. It needed no new dependency.
+
+`SortableTable` takes `rows`, `columns` (`{ key, header, format?, align? }`),
+`getRowKey` and an optional `caption`. Rows must be flat: every property a
+string, number, boolean, `null` or `undefined`. ISO dates sort as strings. App 1
+uses it in `client/src/App.tsx`.
+
+### What must a custom template contain, and can it reference workspace packages?
+
+**Yes, it can reference workspace packages**, if `init` skips its install and
+writes into `apps/`. App 2 was created with:
+
+```sh
+databricks apps init --template templates/orchard-app --name cider-tally \
+  --output-dir apps --skip-install --profile <profile>
+```
+
+`workspace:*` ranges are copied through as text, and a `pnpm install` at the
+root then links them. Without `--skip-install`, `init` stops before writing
+anything: `template has no pnpm-lock.yaml required by "pnpm install
+--frozen-lockfile"`. A workspace member has no lockfile of its own. Whether
+`init`'s install could work with one was not tried. No file in app 2 was edited
+by hand afterwards.
+
+What a template needs, from the CLI 1.33.0 source and these runs:
+
+- **A `package.json`** marks it as a Node project. No template manifest is
+  required. Without `appkit.plugins.json`, `init` offers no plugins, and the
+  first build writes a manifest identical to app 1's.
+- **Placeholders** are Go templates (`{{.projectName}}`,
+  `{{.appDescription}}`, `{{.profile}}`, `{{.workspaceHost}}`). They are filled
+  in every file with a text extension, and in any file ending `.tmpl`, which is
+  stripped. `.webmanifest` is not a text extension, so it needs `.tmpl`.
+- **A file that fails to parse** as a template, such as JSX with `style={{...}}`,
+  is copied unfilled with only a warning.
+- **Renamed files:** `_env` becomes `.env` and `_gitignore` becomes
+  `.gitignore`. The root `.gitignore` would untrack an `.env.tmpl`.
+- **`databricks.yml.tmpl`** names the app. It has no `workspace.host`, so there
+  is nothing to remove afterwards.
+- **A `packageManager` pin.** Without one, `init` adds `pnpm@11.0.8`, even with
+  `--skip-install`. The template declares the root's pin, which `init` keeps, so
+  change them together. App 2 carries a third copy; whether pnpm reads a
+  member's pin was not checked.
+- **Not copied:** `CLAUDE.md`, `AGENTS.md`, `docs/`, `dist/`, `node_modules/`
+  and anything the template's `_gitignore` matches. Agent context cannot travel
+  in a template under those first two names.
+
+With `--skip-install`, `appkit setup --write` does not run, so app 2 has no
+`CLAUDE.md`. `init` only printed a tip about installing Databricks agent skills.
+
+The template is a second copy of app 1's scaffolding. Nothing keeps the two in
+step, and the template is only type-checked and tested through apps made from it.
+
+### Scaffold leftovers
+
+Both apps and the template carry the same `client/src/ErrorBoundary.tsx`, a
+`client/src/lib/utils.ts` that nothing imports, and a `client/components.json`
+(which names `utils.ts` as an alias). They come from the AppKit scaffold and
+were left as they are.
+
+### Can GitHub Actions sign in on Free Edition?
+
+Not tried, and going by the docs, not with workload identity federation. No
+workflow here signs in or deploys. The following is from the Databricks docs as
+read on December 27, 2026, not observed:
+
+- The documented sign-in without a stored secret is a service principal with a
+  [federation policy](https://docs.databricks.com/aws/en/dev-tools/auth/oauth-federation-policy)
+  for [GitHub Actions](https://docs.databricks.com/aws/en/dev-tools/auth/provider-github).
+- The docs say account admins create that policy, in the account console or
+  through the account CLI or API, and describe no workspace-level way. CLI
+  1.33.0 has the command only under `databricks account`.
+- [Free Edition](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations)
+  has "No access to the account console or account-level APIs."
+
+So the blocker is the policy. An alternative would be an OAuth secret stored in
+GitHub: the docs say workspace admins can
+[add a service principal](https://docs.databricks.com/aws/en/admin/users-groups/manage-service-principals)
+and [create a secret](https://docs.databricks.com/aws/en/dev-tools/auth/oauth-m2m)
+for it. Those pages do not mention Free Edition. Neither that nor a trial account
+has been tried: deploying from CI was a stretch goal and was cut at this point.
+
+## Other findings
+
+### Did app 1 deploy and run on Free Edition?
+
+Yes, on the first attempt, with no Free Edition blocker and no permissions to
+grant. Output of `pnpm run deploy:app harvest-board` on December 27, 2026:
+
+```
+> Uploading the deployable app folder
+Uploaded to the app's own folder under your workspace user.
+
+> Deploying harvest-board
+
+> Reading the app's state
+{
+  "app": "harvest-board",
+  "appState": "RUNNING",
+  "computeState": "ACTIVE",
+  "deploymentState": "SUCCEEDED",
+  "deploymentId": "01f202293840129394871f69511eee6c",
+  "updateTime": "2026-12-27T19:11:03Z",
+  "checkedAt": "2026-12-27T19:11:04.264Z"
+}
+
+harvest-board is running.
+```
+
+That run updated an existing app. The first run also printed `Creating the app
+harvest-board (this starts its compute)`. Starting a stopped app has not been
+exercised. The page itself sits behind workspace sign-in; it was looked at by
+eye later, under [point 3](#point-3-does-one-shared-change-reach-both-apps-with-separate-deploys).
+
+The deployment mode is `SNAPSHOT`, and the logs show the platform downloading a
+copy of the folder from under the app's service principal. From that it should
+follow that changing the uploaded files later does not change the running app;
+that was not tried.
+
+### Which command uploads the folder?
+
+`databricks workspace import-dir <folder> <workspace path> --overwrite`. It
+ignores gitignore rules, and the built `.js`, `.css` and other files arrived with
+their names unchanged. It only adds and overwrites, so the deploy command deletes
+the app's workspace folder first; a stale file planted there was gone after the
+next deploy.
+
+`databricks sync` does not work here: a `--dry-run` from `build/apps/harvest-board`
+listed no files at all, while the same folder copied outside the repo listed all
+of them.
+
+### Can an AppKit app start without workspace credentials?
+
+No, neither `dev` nor `start`. With no `.env`, no `DATABRICKS_*` variables and
+an empty CLI config file, both print `Databricks authentication failed.` and
+never listen on the port. `start` then exits with status 0, because the
+generated `server.ts` only logs the error; `dev` keeps watching for changes.
+
+The production build and the template's example test (which uses
+`@databricks/appkit/testing`) do not start the app this way, and run without
+`.env`.
+
+So the tests of the deployable app folder cannot start it and fetch its page.
+They check the files, install the folder in a temporary directory, resolve every
+package the server imports, and run the `app.yaml` command as far as the
+authentication failure.
+
+### What did bundling the shared packages take?
+
+- Client: nothing extra for code. Vite compiles the workspace packages in.
+- Styles: Tailwind scans only the app, so `theme.css` has an `@source` line for
+  its own package.
+- Theme: AppKit 0.84.0 sets its dark colors with `:root:not(.light)`, which beats
+  a plain `:root` override. The shared theme therefore uses its own
+  `--orchard-brand` token and does not override AppKit's.
+- Server: the `tsdown` override described above.
+
+### Does `databricks apps init` need a signed-in profile?
+
+It needs credentials it can resolve, but they do not have to work. With no
+`DATABRICKS_*` variables and an empty config file it stops with `default auth:
+cannot configure default credentials`. With a profile that had a made-up host
+and a placeholder token it created the project, so no live sign-in was checked
+(with no extra plugins selected). It writes the profile name to `.env` and the
+workspace URL to `databricks.yml`.
+
+App 1 was created with:
+
+```sh
+databricks apps init --name harvest-board --output-dir apps --skip-install \
+  --profile <profile>
+```
+
+### What did the default template need to live in a pnpm workspace?
+
+The scaffold is its own pnpm root. These changes made it a workspace member:
+
+- Deleted the app's `pnpm-workspace.yaml` and `pnpm-lock.yaml`. Its `allowBuilds`
+  and `overrides` moved to the root `pnpm-workspace.yaml`. The overrides now
+  apply to the whole workspace, so the root test runner also gets
+  `rolldown-vite` in place of `vite`. Each app's `package.json` still carries
+  its own copy of the `overrides`, and that copy is what the deployable app
+  folder ships. The two lists are kept the same by hand: if they drift, local
+  checks and the deployed app can resolve different versions.
+- Deleted `.npmrc`. Its one setting, `enable-pre-post-scripts`, was not needed:
+  pnpm 12.19.0 ran `prebuild` before `build` without it.
+- Removed the `packageManager` pin (`pnpm@11.0.8`), leaving app 1 on the root
+  pin. The template and app 2, made later, carry a copy of the root pin
+  (`pnpm@12.19.0`); see
+  [custom template](#what-must-a-custom-template-contain-and-can-it-reference-workspace-packages).
+
+One step of a default `init` was skipped along with the install:
+`appkit setup --write`, which creates or updates a `CLAUDE.md` pointing at the
+agent guides inside the AppKit packages. It has not been run, so app 1 has no
+`CLAUDE.md`. pnpm also reports agent skills from `@databricks/appkit` awaiting
+approval; none were approved.
+
+Changes made for this repo's own rules:
+
+- Removed ESLint and Prettier: config files, dependencies and the `lint` and
+  `format` scripts.
+- After the code review, removed `embla-carousel-react` and
+  `react-resizable-panels` from both apps and the template. Nothing imports
+  them, and `@databricks/appkit-ui` already depends on both.
+- Reformatted with Biome. By hand: a `<title>` in `favicon.svg`, and a null
+  check instead of a non-null assertion in `main.tsx`.
+- Removed `workspace.host` from `databricks.yml`. It cannot be a bundle
+  variable, so the CLI has to get it from `--profile` or `DATABRICKS_HOST`.
+
+The build rewrites a tracked file: `prebuild` runs `appkit plugin sync`, which
+regenerates `appkit.plugins.json` in its own format (and puts
+`{{.projectName}}` back in one description). The generated form is committed and
+Biome skips that file.
+
+### Installing the Databricks CLI
+
+On the machine used here, Homebrew could not install the CLI because the Xcode
+Command Line Tools were outdated. It was installed with mise instead. This is a
+local setup problem, not a Free Edition one.
+
+## Free Edition blockers and the trial
+
+- **Nothing the four points needed was blocked,** and the 28-day free trial was
+  not needed or tried.
+- **Deploying from CI** is the one blocker found, and it was read from the docs,
+  not observed: the secret-free sign-in needs a policy that only account admins
+  can create, and Free Edition has no account console. See
+  [GitHub Actions](#can-github-actions-sign-in-on-free-edition).
+- **Limits that shaped the work**, as documented (checked December 27, 2026 and
+  not tested here): up to 3 apps per account, apps stop 24 hours after a start,
+  update or redeploy, no account console, and outbound internet restricted to
+  trusted domains. The install on deploy did reach an npm registry
+  ([above](#can-install-on-deploy-reach-the-npm-registry-on-free-edition)).
+
+## What this POC cannot show
+
+The apps are UI only, with hard-coded data. A pass here is not evidence of
+production readiness. None of the following was tested:
+
+- Unity Catalog, SQL warehouses, Lakebase, Genie, or any real data.
+- Sign-in, SSO and identity beyond what the platform does by default.
+- Data governance.
+- The workspace admin setting that allows only Git deployments.
+- Scale, performance and cost.
+- App ownership and permissions across a team.
+- Coding tools other than Claude Code (for example Genie App Builder).
+- The private npm registry route for shared packages.
+- A mid-tier service or API layer. The apps call the shared data package
+  directly.
+- A visual design. The pages are near-empty on purpose.
+- More than two apps.
+- **Which apps a shared change affects, at scale.** The POC uses a plain pnpm
+  workspace with no task runner, so it does not answer "which apps does a shared
+  change affect, and which should CI rebuild or redeploy". Affected-package
+  filtering from a tool such as Turborepo or Nx is the likely answer in a larger
+  repo and was left untested.
+- The shared table on screen. The order it sorts rows into is unit tested
+  (`packages/ui/src/sort-rows.test.ts`, added after the code review, although the
+  spec left sorting tests out). Its rendering and clicking a heading are not
+  tested, and there is no coverage target.
+
+### Not observed
+
+Two things the tickets asked for have no recorded observation, so neither is
+claimed here:
+
+- That app 1 starts locally and serves its page (ticket #4).
+- That clicking a column heading in app 1 sorts the table (ticket #6). The sort
+  order itself has a unit test, `packages/ui/src/sort-rows.test.ts`.
+
+## Cut order and what was not done
+
+The spec set the order in which work would be dropped if time ran short.
+
+| Cut order, first to go first    | Outcome                                                                                                                     |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 1. GitHub Actions               | **Partly cut.** Deploying from CI was not built or tried. `.github/workflows/checks.yml` runs the checks and has never run. |
+| 2. The lint rule                | Done.                                                                                                                       |
+| 3. The whole-repo fallback      | Not done: not needed, because building and uploading worked.                                                                |
+| 4. The custom template          | Done.                                                                                                                       |
+| 5. The control run              | Done.                                                                                                                       |
+| 6. Polishing for public readers | Done for this README. The `README.md` files under `apps/` and `templates/` are still largely the AppKit scaffold's text.    |
+
+Also not done:
+
+- Rebuilding an app as plain Vite + React (the spec's escape hatch) was not
+  needed.
+- The free trial was not used.
+- A visual design round, an external model review and a full architecture doc
+  were skipped on purpose for this POC. This README and its one diagram stand in
+  for the architecture doc.

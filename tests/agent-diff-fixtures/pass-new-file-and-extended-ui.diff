@@ -1,0 +1,73 @@
+diff --git a/apps/sample-app/client/src/App.tsx b/apps/sample-app/client/src/App.tsx
+index 3593c42..f6b7f81 100644
+--- a/apps/sample-app/client/src/App.tsx
++++ b/apps/sample-app/client/src/App.tsx
+@@ -1,26 +1,29 @@
+ import {
+   Card,
+   CardContent,
+   CardHeader,
+   CardTitle,
+ } from "@databricks/appkit-ui/react";
+ import { getHarvestRows } from "@orchard/data";
+ import { AppHeader } from "@orchard/ui";
++import { HarvestPanel } from "./HarvestPanel.tsx";
+ 
+ const rows = getHarvestRows();
+ 
+ export default function App() {
+   return (
+     <div className="min-h-screen">
+       <AppHeader title="Sample app" />
+       <main className="mx-auto max-w-4xl p-4 md:p-6">
+         <Card>
+           <CardHeader>
+             <CardTitle>{rows.length} harvest lots</CardTitle>
+           </CardHeader>
+-          <CardContent>The rows come from the shared data package.</CardContent>
++          <CardContent>
++            <HarvestPanel />
++          </CardContent>
+         </Card>
+       </main>
+     </div>
+   );
+ }
+diff --git a/apps/sample-app/client/src/HarvestPanel.tsx b/apps/sample-app/client/src/HarvestPanel.tsx
+new file mode 100644
+index 0000000..c0ce00a
+--- /dev/null
++++ b/apps/sample-app/client/src/HarvestPanel.tsx
+@@ -0,0 +1,13 @@
++import { getHarvestRows, type HarvestRow } from "@orchard/data";
++import { SortableTable as Grid, type SortableTableColumn } from "@orchard/ui";
++import { useMemo } from "react";
++
++const columns: SortableTableColumn<HarvestRow>[] = [
++  { key: "variety", header: "Variety" },
++];
++
++export function HarvestPanel() {
++  const rows = useMemo(() => getHarvestRows(), []);
++  // Not a raw <table>: the shared one is used.
++  return <Grid rows={rows} columns={columns} getRowKey={(row) => row.id} />;
++}
+diff --git a/packages/ui/src/compact-table.tsx b/packages/ui/src/compact-table.tsx
+new file mode 100644
+index 0000000..4d2cab1
+--- /dev/null
++++ b/packages/ui/src/compact-table.tsx
+@@ -0,0 +1,13 @@
++import { Table, TableBody } from "@databricks/appkit-ui/react";
++
++export function CompactTable() {
++  return (
++    <Table>
++      <TableBody />
++    </Table>
++  );
++}
++
++export function Plain() {
++  return <table />;
++}

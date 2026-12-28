@@ -1,0 +1,14 @@
+{
+  // Extended by the root tsconfig.json and the packages, which add their own
+  // lib, jsx and includes. Apps and the template have the AppKit scaffold's own.
+  "compilerOptions": {
+    "strict": true,
+    "target": "es2022",
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "skipLibCheck": true
+  }
+}
