@@ -197,6 +197,13 @@ switch (`${group} ${command}`) {
     break;
   }
   case "workspace import": {
+    // Assumed of the real CLI: a single file is stored as it is with AUTO or
+    // RAW, and the default, SOURCE, wants a notebook's language.
+    if (!["AUTO", "RAW"].includes(values.format ?? "")) {
+      refuse(
+        "The language of the notebook is needed. (INVALID_PARAMETER_VALUE)",
+      );
+    }
     if (first in files && !values.overwrite) {
       refuse(`${first} already exists. (RESOURCE_ALREADY_EXISTS)`);
     }

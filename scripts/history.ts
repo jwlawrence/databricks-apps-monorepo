@@ -1,24 +1,8 @@
 /** Reads an app's deployment history from the workspace. It changes nothing. */
 import { BUILD_INFO_FILE, type BuildInfo } from "./build-info.ts";
-import { databricks, fail, isMissing, must } from "./cli.ts";
+import { databricks, fail, isMissing, readJson } from "./cli.ts";
 import type { AppInfo } from "./deploy.ts";
 import { type Deployment, parseBuildInfo } from "./rollback.ts";
-
-/**
- * What a CLI command printed as JSON. A parse error would quote the output, a
- * piece of which redaction might not recognise, so it is not passed on.
- * `ifBlank` is read where the command printed nothing.
- */
-function readJson(args: string[], ifBlank = ""): unknown {
-  const printed = must(args).trim() || ifBlank;
-  try {
-    return JSON.parse(printed);
-  } catch {
-    return fail(
-      `\`databricks ${args.slice(0, 2).join(" ")}\` did not print JSON.`,
-    );
-  }
-}
 
 /**
  * The `build-info.json` in a deployment's own snapshot folder. There is none

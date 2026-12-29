@@ -20,9 +20,9 @@ import {
   standIn,
   USER,
 } from "./stand-in/harness.ts";
+import { expectSafe, PROFILE, rowsOf } from "./stand-in/output.ts";
 
 const APP = "sample-app";
-const PROFILE = "orchard-profile";
 
 // Made-up ids in the shapes an id might have. Redaction would take out the
 // last two, so the history must not put ids through it.
@@ -68,46 +68,22 @@ describe("rollback:app --list against the stand-in CLI", () => {
     },
     files: { ...buildInfo(A), ...buildInfo(B), ...buildInfo(D, COMMIT, true) },
   });
-  // Cut where the headings start, so that an empty cell stays a cell.
-  const rowsOf = (stdout: string) => {
-    const lines = stdout.trimEnd().split("\n");
-    const starts = [...lines[0].matchAll(/(?<=^| {2})\S/g)].map(
-      (heading) => heading.index,
-    );
-    return lines.map((line) =>
-      starts.map((from, column) => line.slice(from, starts[column + 1]).trim()),
-    );
-  };
-  const expectSafe = (output: string, home: string) => {
-    for (const identifying of [
-      home,
-      USER,
-      SERVICE_PRINCIPAL,
-      appUrl(APP),
-      PROFILE,
-      "/Workspace",
-    ]) {
-      expect(output).not.toContain(identifying);
-    }
-    expect(output).not.toMatch(/^\s+at /m);
-  };
-
   it("prints every deployment, newest first, with what it copied", () => {
     const { project, status, stdout, output } = list(app());
 
     expect(rowsOf(stdout)).toEqual([
-      ["ID", "CREATED", "COMMIT", "STATE", "ACTIVE", "ROLLBACK OF"],
-      [D, at(4), "0123456789ab (dirty)", "FAILED", "", ""],
+      ["ID", "CREATED", "COMMIT", "BAD", "STATE", "ACTIVE", "ROLLBACK OF"],
+      [D, at(4), "0123456789ab (dirty)", "", "FAILED", "", ""],
       // C has no build-info.json, and copies a copy of A.
-      [C, at(3), "commit unknown", "SUCCEEDED", "active", A],
-      [B, at(2), "0123456789ab", "SUCCEEDED", "", A],
-      [A, at(1), "0123456789ab", "SUCCEEDED", "", ""],
+      [C, at(3), "commit unknown", "", "SUCCEEDED", "active", A],
+      [B, at(2), "0123456789ab", "", "SUCCEEDED", "", A],
+      [A, at(1), "0123456789ab", "", "SUCCEEDED", "", ""],
     ]);
     expect(status).toBe(0);
     expectSafe(output, project.home);
   });
 
-  it("only reads: the app, its history and each snapshot", () => {
+  it("only reads: the app, its history, each snapshot and the marks", () => {
     const { project } = list(app());
 
     const exported = (id: string) => [
@@ -124,6 +100,14 @@ describe("rollback:app --list against the stand-in CLI", () => {
       exported(A),
       exported(C),
       exported(D),
+      ["current-user", "me", "-o", "json"],
+      [
+        "workspace",
+        "export",
+        `/Workspace/Users/${USER}/databricks-apps-monorepo/${APP}.marks.json`,
+        "-o",
+        "text",
+      ],
     ]);
   });
 
@@ -138,6 +122,7 @@ describe("rollback:app --list against the stand-in CLI", () => {
       A,
       at(2),
       "0123456789ab",
+      "",
       "SUCCEEDED",
       "",
       origin,
@@ -263,11 +248,12 @@ describe("the history as it is printed", () => {
       [odd.deployment_id, { ...parsed, commit: USER }],
       ["a", { ...parsed, commit: "unknown" }],
     ]);
-    expect(historyRows([odd, a], { builds })).toEqual([
+    expect(historyRows([odd, a], { builds, marks: [] })).toEqual([
       {
         id: "a",
         createdAt: "2026-01-01T10:00:00.5Z",
         commit: undefined,
+        bad: false,
         state: "SUCCEEDED",
         active: false,
         rollbackOf: undefined,
@@ -276,6 +262,7 @@ describe("the history as it is printed", () => {
         id: "<id>",
         createdAt: "unknown",
         commit: undefined,
+        bad: false,
         state: "UNKNOWN",
         active: false,
         rollbackOf: undefined,
@@ -288,11 +275,12 @@ describe("the history as it is printed", () => {
     const rows = historyRows([a, b], {
       activeId: "a",
       builds: new Map(),
+      marks: [{ originId: "a", markedAt: at(3) }],
     });
     expect(formatHistory(rows).split("\n")).toEqual([
-      "ID          CREATED                 COMMIT          STATE      ACTIVE  ROLLBACK OF",
-      "bbbbbbbbbb  2026-01-02T10:00:00Z    commit unknown  SUCCEEDED          a",
-      "a           2026-01-01T10:00:00.5Z  commit unknown  SUCCEEDED  active",
+      "ID          CREATED                 COMMIT          BAD  STATE      ACTIVE  ROLLBACK OF",
+      "bbbbbbbbbb  2026-01-02T10:00:00Z    commit unknown  bad  SUCCEEDED          a",
+      "a           2026-01-01T10:00:00.5Z  commit unknown  bad  SUCCEEDED  active",
     ]);
   });
 

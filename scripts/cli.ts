@@ -111,6 +111,22 @@ export function databricks(
 export const isMissing = (stderr: string) =>
   /does(n't| not) exist|RESOURCE_DOES_NOT_EXIST/i.test(stderr);
 
+/**
+ * What a CLI command printed as JSON. A parse error would quote the output, a
+ * piece of which redaction might not recognise, so it is not passed on.
+ * `ifBlank` is read where the command printed nothing.
+ */
+export function readJson(args: string[], ifBlank = ""): unknown {
+  const printed = must(args).trim() || ifBlank;
+  try {
+    return JSON.parse(printed);
+  } catch {
+    return fail(
+      `\`databricks ${args.slice(0, 2).join(" ")}\` did not print JSON.`,
+    );
+  }
+}
+
 /** Runs a CLI command that has to work, and returns what it printed. */
 export function must(args: string[], couldNotRun?: string): string {
   const result = databricks(args, { couldNotRun });
