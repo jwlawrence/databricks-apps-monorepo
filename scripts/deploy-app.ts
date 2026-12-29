@@ -1,7 +1,8 @@
 /**
- * `pnpm run deploy:app <name>` builds one app's deployable app folder, uploads
- * it, deploys it as the Databricks App of the same name and reports whether it
- * is running. No other app is built, uploaded or deployed.
+ * `pnpm run deploy:app <name> [--force]` builds one app's deployable app folder,
+ * uploads it, deploys it as the Databricks App of the same name and reports
+ * whether it is running. No other app is built, uploaded or deployed. A build
+ * that is marked bad for the app is not uploaded, unless `--force` is given.
  *
  * It signs in as the Databricks CLI does, with `--profile <profile>` or
  * DATABRICKS_CONFIG_PROFILE. What it prints is meant to be safe to paste into
@@ -10,6 +11,7 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { buildHash } from "./build-info.ts";
 import {
   clean,
   databricks,
@@ -21,9 +23,15 @@ import {
   repo,
 } from "./cli.ts";
 import { type AppInfo, deploymentReport, workspaceAppPath } from "./deploy.ts";
+import { marksAgainst } from "./deploy-guard.ts";
+import { readMarks } from "./marks-store.ts";
+import { shownId } from "./rollback.ts";
 
 failSafely();
-const { name } = deployArgs("deploy:app");
+const { name, values } = deployArgs("deploy:app", {
+  options: { force: { type: "boolean" } },
+  usage: "[--force] [--profile <profile>]",
+});
 
 const step = (message: string) => console.log(`\n> ${message}`);
 
@@ -38,6 +46,20 @@ const build = spawnSync(
 process.stdout.write(clean(build.stdout ?? ""));
 process.stderr.write(clean(build.stderr ?? ""));
 if (build.status !== 0) process.exit(1);
+const folder = path.join(repo, "build", "apps", name);
+
+if (!values.force) {
+  step("Checking the build against the marks");
+  const bad = marksAgainst(buildHash(folder), readMarks(name));
+  if (bad.length > 0) {
+    // Not through `fail`, whose redaction could take a deployment id out.
+    const ids = bad.map((mark) => shownId(mark.originId)).join(", ");
+    console.error(
+      `\nNot deployed: this build of ${name} is marked bad. It is the same as the build of deployment ${ids}. Nothing was uploaded.\nFix the app and deploy again, or ship this build anyway with \`pnpm run deploy:app ${name} --force\`.`,
+    );
+    process.exit(1);
+  }
+}
 
 step("Uploading the deployable app folder");
 const user: { userName?: string } = JSON.parse(
@@ -51,13 +73,7 @@ if (removal.status !== 0 && !isMissing(removal.stderr)) {
   fail(`Could not empty the app's workspace folder.\n${removal.stderr}`);
 }
 // Not `databricks sync`: it skips gitignored files, which the folder is.
-must([
-  "workspace",
-  "import-dir",
-  path.join(repo, "build", "apps", name),
-  target,
-  "--overwrite",
-]);
+must(["workspace", "import-dir", folder, target, "--overwrite"]);
 console.log("Uploaded to the app's own folder under your workspace user.");
 
 const listed: (AppInfo & { name: string })[] = JSON.parse(

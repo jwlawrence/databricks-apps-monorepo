@@ -68,7 +68,9 @@ export function standIn(fixture: Fixture) {
     0o755,
   );
   mkdirSync(data);
-  writeFileSync(path.join(data, "state.json"), JSON.stringify(fixture));
+  const stateFile = path.join(data, "state.json");
+  writeFileSync(stateFile, JSON.stringify(fixture));
+  const readState = (): Fixture => JSON.parse(readFileSync(stateFile, "utf8"));
 
   /** Every call made of the CLI so far, in order, as its arguments. */
   const recorded = (): string[][] =>
@@ -116,8 +118,13 @@ export function standIn(fixture: Fixture) {
     /** The first two words of every call, such as `apps deploy`. */
     commands: () => recorded().map((call) => call.slice(0, 2).join(" ")),
     /** The fixture as the calls so far have left it. */
-    state: (): Fixture =>
-      JSON.parse(readFileSync(path.join(data, "state.json"), "utf8")),
+    state: readState,
+    /** Puts a file in the workspace, between one command and the next. */
+    addFile(file: string, content: string) {
+      const state = readState();
+      state.files = { ...state.files, [file]: content };
+      writeFileSync(stateFile, JSON.stringify(state));
+    },
     cleanup: () => rmSync(home, { recursive: true, force: true }),
   };
 }
