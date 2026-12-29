@@ -1,7 +1,7 @@
 /**
  * The decisions behind `rollback-app.ts` that need no workspace: where each
- * deployment's build came from, whether it is bad, and how an app's history is
- * printed.
+ * deployment's build came from, whether it is bad, which build a rollback goes
+ * to and how an app's history is printed.
  */
 import type { BuildInfo } from "./build-info.ts";
 import type { Mark } from "./marks.ts";
@@ -67,6 +67,49 @@ export function isBad(
 ): boolean {
   const { originId } = traceOrigin(deployment, history);
   return marks.some((mark) => mark.originId === originId);
+}
+
+/** When a deployment was made, as a number to order by. */
+const made = ({ create_time = "" }: Deployment) => Date.parse(create_time) || 0;
+
+/**
+ * What a rollback leaves and what it goes to. `active` is the active
+ * deployment as `apps get` has it, and `leaving` is that deployment as the
+ * history has it, where it is still there.
+ *
+ * Each build is offered once, as its most recent deployment that succeeded and
+ * has a snapshot folder to deploy. `target` is the most recently made of those
+ * builds that is not marked bad and is not the one being left.
+ */
+export function chooseRollback(
+  history: Deployment[],
+  { active, marks }: { active: Deployment | undefined; marks: Mark[] },
+): { leaving: Deployment | undefined; target: Deployment | undefined } {
+  const leaving =
+    history.find((each) => each.deployment_id === active?.deployment_id) ??
+    active;
+  const passedOver = new Set(marks.map((mark) => mark.originId));
+  if (leaving) passedOver.add(traceOrigin(leaving, history).originId);
+
+  const candidates = new Map<string, { target: Deployment; built: number }>();
+  const oldestFirst = [...history].sort((a, b) => made(a) - made(b));
+  for (const deployment of oldestFirst) {
+    if (
+      deployment.status?.state !== "SUCCEEDED" ||
+      !deployment.deployment_artifacts?.source_code_path
+    ) {
+      continue;
+    }
+    const { originId, origin } = traceOrigin(deployment, history);
+    if (passedOver.has(originId)) continue;
+    // A later deployment of the same build takes the place of an earlier one.
+    candidates.set(originId, {
+      target: deployment,
+      built: made(origin ?? deployment),
+    });
+  }
+  const [newest] = [...candidates.values()].sort((a, b) => b.built - a.built);
+  return { leaving, target: newest?.target };
 }
 
 /**
@@ -146,8 +189,6 @@ export function historyRows(
     marks: Mark[];
   },
 ): HistoryRow[] {
-  const made = ({ create_time = "" }: Deployment) =>
-    Date.parse(create_time) || 0;
   return [...history]
     .sort((a, b) => made(b) - made(a))
     .map((deployment) => {
