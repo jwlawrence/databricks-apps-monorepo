@@ -8,11 +8,11 @@
  * the repo: no profile, host, user or app URL.
  */
 import { deployArgs, fail, failSafely } from "./cli.ts";
+import { activeOf, type Deployment } from "./deploy.ts";
 import { readHistory } from "./history.ts";
 import { withMark } from "./marks.ts";
 import { readMarks, writeMarks } from "./marks-store.ts";
 import {
-  type Deployment,
   formatHistory,
   historyRows,
   leavingOf,
@@ -32,10 +32,7 @@ const { deployments, ...shown } = readHistory(name);
 // With no id, the active deployment, which may have dropped out of the history.
 const deployment =
   extra === undefined
-    ? leavingOf(
-        deployments,
-        shown.app.active_deployment as Deployment | undefined,
-      )
+    ? leavingOf(deployments, activeOf(shown.app))
     : deployments.find((each) => each.deployment_id === extra);
 if (!deployment) {
   const why =

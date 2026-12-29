@@ -15,7 +15,7 @@
  * the repo: no profile, host, user or app URL.
  */
 import { deployArgs, fail, failSafely } from "./cli.ts";
-import { deploymentReport } from "./deploy.ts";
+import { activeOf, deploymentReport, shownId } from "./deploy.ts";
 import { deployFolder } from "./deploy-folder.ts";
 import { readHistory } from "./history.ts";
 import { withMark } from "./marks.ts";
@@ -24,13 +24,11 @@ import {
   afterFailedDeploy,
   chooseNamed,
   chooseRollback,
-  type Deployment,
   formatHistory,
   historyRows,
   markFor,
+  originOf,
   type Refusal,
-  shownId,
-  traceOrigin,
 } from "./rollback.ts";
 
 failSafely();
@@ -49,7 +47,7 @@ if (values.force && values.to === undefined) usageError();
 const { app, deployments, activeId, builds } = readHistory(name);
 const marks = readMarks(name);
 const rows = historyRows(deployments, { activeId, builds, marks });
-const active = app.active_deployment as Deployment | undefined;
+const active = activeOf(app);
 // Running as the success rule has it.
 const { running } = deploymentReport(app, activeId);
 
@@ -140,13 +138,15 @@ if (values.list) {
 
     // The row of the target, where every field is safe to print.
     const row = rows.find((each) => each.id === shownId(target.deployment_id));
-    const build = shownId(traceOrigin(target, deployments).originId);
+    const build = shownId(originOf(target, deployments));
     console.log(
       `\n${name} now runs the build of deployment ${build}, ${row?.commit ? `commit ${row.commit}` : "commit unknown"}.`,
     );
-  } else {
+  } else if (active) {
+    // Nothing to deploy and no refusal: the newest deployment failed, and the
+    // app is running the active one.
     console.log(
-      `The newest deployment failed. ${name} is still running the build of deployment ${shownId(traceOrigin(active as Deployment, deployments).originId)}. Nothing was deployed.`,
+      `The newest deployment failed. ${name} is still running the build of deployment ${shownId(originOf(active, deployments))}. Nothing was deployed.`,
     );
   }
   console.log(

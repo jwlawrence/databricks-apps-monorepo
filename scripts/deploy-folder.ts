@@ -4,8 +4,7 @@
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import { clean, databricks, fail, must, readJson } from "./cli.ts";
-import { type AppInfo, deploymentReport } from "./deploy.ts";
-import { shownId } from "./rollback.ts";
+import { type AppInfo, deploymentReport, shownId } from "./deploy.ts";
 
 /**
  * The app once it is neither deploying nor unavailable, or as it is after five

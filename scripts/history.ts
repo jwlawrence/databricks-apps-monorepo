@@ -1,8 +1,11 @@
 /** Reads an app's deployment history from the workspace. It changes nothing. */
-import { BUILD_INFO_FILE, type BuildInfo } from "./build-info.ts";
+import {
+  BUILD_INFO_FILE,
+  type BuildInfo,
+  parseBuildInfo,
+} from "./build-info.ts";
 import { readJson, readWorkspaceFile } from "./cli.ts";
-import type { AppInfo } from "./deploy.ts";
-import { type Deployment, parseBuildInfo } from "./rollback.ts";
+import { type AppInfo, activeOf, type Deployment } from "./deploy.ts";
 
 /**
  * The `build-info.json` in a deployment's own snapshot folder. There is none
@@ -32,7 +35,7 @@ export function readHistory(name: string) {
   const builds = new Map<string, BuildInfo>();
   // The active deployment may have dropped out of the history, and its build
   // hash still says what else runs its build.
-  const active = app.active_deployment as Deployment | undefined;
+  const active = activeOf(app);
   const dropped =
     active &&
     !deployments.some((each) => each.deployment_id === active.deployment_id);

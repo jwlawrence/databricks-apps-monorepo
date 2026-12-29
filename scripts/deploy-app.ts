@@ -23,11 +23,10 @@ import {
   readJson,
   repo,
 } from "./cli.ts";
-import { type AppInfo, workspaceAppPath } from "./deploy.ts";
+import { type AppInfo, shownId, workspaceAppPath } from "./deploy.ts";
 import { deployFolder } from "./deploy-folder.ts";
 import { marksAgainst } from "./deploy-guard.ts";
 import { readMarks } from "./marks-store.ts";
-import { shownId } from "./rollback.ts";
 
 failSafely();
 const { name, values } = deployArgs("deploy:app", {
