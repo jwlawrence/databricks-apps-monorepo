@@ -1,7 +1,7 @@
 /**
- * The parts of `pnpm run deploy:app <name>` that need no workspace: what it
- * refuses, and how it judges what the workspace says. The deploy itself is
- * checked against the live workspace (seam 2), not here.
+ * `pnpm run deploy:app <name>` and `check:deploy-isolation`: the commands run
+ * as processes against a stand-in Databricks CLI, and the decisions behind
+ * them that need no workspace. The real platform is checked only by a live run.
  */
 import { spawnSync } from "node:child_process";
 import {
@@ -24,6 +24,15 @@ import {
   redact,
   workspaceAppPath,
 } from "../scripts/deploy.ts";
+import {
+  appFolder,
+  appUrl,
+  deployment,
+  type Fixture,
+  snapshotFolder,
+  standIn,
+  USER,
+} from "./stand-in/harness.ts";
 
 const repo = path.resolve(import.meta.dirname, "..");
 
@@ -224,6 +233,207 @@ describe("the scripts in a repo under the home folder", () => {
       expect(existsSync(path.join(root, "build", app))).toBe(false);
     });
   });
+});
+
+describe("deploy:app against the stand-in CLI", () => {
+  let project: ReturnType<typeof standIn> | undefined;
+  afterEach(() => project?.cleanup());
+
+  const old = "01f0aaaa0000000000000000000000a1";
+  const oldFile = `${appFolder("sample-app")}/dist/no-longer-built.js`;
+  const fixture = (app: Fixture["apps"][string] = {}): Fixture => ({
+    apps: {
+      "sample-app": {
+        activeDeploymentId: old,
+        deployments: [deployment("sample-app", old, "2026-01-02T10:00:00Z")],
+        ...app,
+      },
+    },
+    files: { [oldFile]: "old" },
+  });
+  const deploy = (from: Fixture) => {
+    project = standIn(from);
+    return { project, ...project.run("deploy-app", "sample-app") };
+  };
+  const expectSafe = (output: string, home: string) => {
+    for (const identifying of [home, USER, appUrl("sample-app")]) {
+      expect(output).not.toContain(identifying);
+    }
+  };
+
+  it("empties the app's folder, uploads, deploys it and reads the state", () => {
+    const { project, status, output } = deploy(fixture());
+
+    expect(output).toContain("sample-app is running.");
+    expect(status).toBe(0);
+    const folder = appFolder("sample-app");
+    expect(project.calls()).toEqual([
+      ["current-user", "me", "-o", "json"],
+      ["workspace", "delete", folder, "--recursive"],
+      [
+        "workspace",
+        "import-dir",
+        `${project.root}/build/apps/sample-app`,
+        folder,
+        "--overwrite",
+      ],
+      ["apps", "list", "-o", "json"],
+      [
+        "apps",
+        "deploy",
+        "sample-app",
+        "--source-code-path",
+        folder,
+        "-o",
+        "json",
+      ],
+      ["apps", "get", "sample-app", "-o", "json"],
+    ]);
+    const { apps, files = {} } = project.state();
+    const made = apps["sample-app"].activeDeploymentId ?? "";
+    expect(made).not.toBe(old);
+    expect(files[oldFile]).toBeUndefined();
+    // The platform keeps each deployment's source in a folder of its own.
+    expect(files[`${snapshotFolder(made)}/app.yaml`]).toContain("npm");
+    expectSafe(output, project.home);
+  });
+
+  it("starts a stopped app before it deploys", () => {
+    const { project, status } = deploy(fixture({ computeState: "STOPPED" }));
+
+    expect(status).toBe(0);
+    expect(project.commands().slice(3)).toEqual([
+      "apps list",
+      "apps start",
+      "apps deploy",
+      "apps get",
+    ]);
+  });
+
+  it("fails, with the logs, when the deploy fails", () => {
+    const { project, status, output } = deploy(
+      fixture({
+        deployError: `${USER} may not deploy`,
+        logs: `served at ${appUrl("sample-app")} crashed\n`,
+      }),
+    );
+
+    expect(status).toBe(1);
+    expect(output).toContain("<user> may not deploy");
+    expect(output).toContain("served at <url> crashed");
+    expect(output).toContain("sample-app is NOT running this deployment.");
+    expect(project.commands().slice(-3)).toEqual([
+      "apps deploy",
+      "apps get",
+      "apps logs",
+    ]);
+    expect(project.state().apps["sample-app"].activeDeploymentId).toBe(old);
+    expectSafe(output, project.home);
+  });
+});
+
+describe("check:deploy-isolation against the stand-in CLI", () => {
+  let project: ReturnType<typeof standIn> | undefined;
+  afterEach(() => project?.cleanup());
+
+  const active = (app: string, id: string) => ({
+    activeDeploymentId: id,
+    deployments: [deployment(app, id, "2026-01-02T10:00:00Z")],
+  });
+  const apps = {
+    "sample-app": active("sample-app", "01f0aaaa0000000000000000000000a1"),
+    "other-app": active("other-app", "01f0aaaa0000000000000000000000b1"),
+  };
+
+  it("deploys one app and finds the other unchanged", () => {
+    project = standIn({ apps });
+    const { status, output } = project.run(
+      "check-deploy-isolation",
+      "sample-app",
+    );
+    expect(output).toContain("sample-app was deployed. Unchanged: other-app.");
+    expect(status).toBe(0);
+    const deployed = project.calls().filter((call) => call[1] === "deploy");
+    expect(deployed.map((call) => call[2])).toEqual(["sample-app"]);
+  });
+
+  it("reports a CLI command that fails", () => {
+    project = standIn({
+      apps,
+      answers: { "apps list": { status: 1, stderr: "no access\n" } },
+    });
+    const { status, stderr } = project.run(
+      "check-deploy-isolation",
+      "sample-app",
+    );
+    expect(status).toBe(1);
+    expect(stderr).toContain("`databricks apps list` failed.\nno access");
+  });
+});
+
+describe("the arguments of a deploy command", () => {
+  let project: ReturnType<typeof standIn>;
+  beforeEach(() => {
+    project = standIn({ apps: { "sample-app": {}, "other-app": {} } });
+    // A command with flags and a positional of its own.
+    project.write(
+      "scripts/sample-command.ts",
+      `import { deployArgs, env, failSafely } from "./cli.ts";
+failSafely();
+const { name, values, extra, usageError } = deployArgs("sample:command", {
+  options: { bad: { type: "boolean" }, to: { type: "string" } },
+  positional: true,
+  usage: "[--bad] [--to <id>] [<id>] [--profile <profile>]",
+});
+if (values.bad && values.to) usageError();
+console.log(JSON.stringify([name, values, extra, env.DATABRICKS_CONFIG_PROFILE]));
+`,
+    );
+  });
+  afterEach(() => project.cleanup());
+
+  const usage =
+    "Usage: pnpm run sample:command <name> [--bad] [--to <id>] [<id>] [--profile <profile>], where <name> is one of: ";
+
+  it("reads the command's flags, its extra positional and the profile", () => {
+    const result = project.run(
+      "sample-command",
+      "sample-app",
+      "abc",
+      "--bad",
+      "-p",
+      "orchard",
+    );
+    expect(JSON.parse(result.stdout)).toEqual([
+      "sample-app",
+      { bad: true, profile: "orchard" },
+      "abc",
+      "orchard",
+    ]);
+  });
+
+  it.each([
+    [["no-such-app"]],
+    [["sample-app", "abc", "def"]],
+    [["sample-app", "--bad", "--to", "abc"]],
+  ])("prints the command's usage line for %j", (args: string[]) => {
+    const { status, stderr } = project.run("sample-command", ...args);
+    expect(status).toBe(1);
+    expect(stderr).toContain(usage);
+  });
+
+  it.each(["deploy-app", "check-deploy-isolation"])(
+    "%s prints usage for an unknown flag and calls nothing",
+    (script) => {
+      const { status, stderr } = project.run(script, "sample-app", "--no-such");
+      expect(status).toBe(1);
+      expect(stderr).toContain("--no-such");
+      expect(stderr).toMatch(
+        /^Usage: pnpm run \S+ <name> \[--profile <profile>\], where <name> is one of: /m,
+      );
+      expect(project.calls()).toEqual([]);
+    },
+  );
 });
 
 describe("the workspace folder an app is uploaded to", () => {

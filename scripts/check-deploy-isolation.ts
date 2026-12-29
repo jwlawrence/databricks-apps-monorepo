@@ -8,27 +8,29 @@
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { apps, clean, deployArgs, env, fail, failSafely, repo } from "./cli.ts";
+import {
+  apps,
+  clean,
+  deployArgs,
+  env,
+  fail,
+  failSafely,
+  must,
+  repo,
+} from "./cli.ts";
 import { type AppInfo, activeDeployment, compareDeployment } from "./deploy.ts";
 
 failSafely();
-const name = deployArgs("check:deploy-isolation");
+const { name } = deployArgs("check:deploy-isolation");
 const others = apps.filter((app) => app !== name);
 
 function readApps(): Map<string, AppInfo> {
-  const result = spawnSync("databricks", ["apps", "list", "-o", "json"], {
-    cwd: repo,
-    env,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (result.error || result.status !== 0) {
-    fail(
-      `\`databricks apps list\` failed.\n${result.error?.message ?? result.stderr}`,
-    );
-  }
   const listed: (AppInfo & { name: string })[] = JSON.parse(
-    result.stdout || "[]",
+    must(
+      ["apps", "list", "-o", "json"],
+      // Said of a CLI that cannot be run as of one that fails.
+      "`databricks apps list` failed.\n",
+    ) || "[]",
   );
   return new Map(listed.map((app) => [app.name, app]));
 }
