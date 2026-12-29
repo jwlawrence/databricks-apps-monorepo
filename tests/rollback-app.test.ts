@@ -3,6 +3,7 @@
  * Databricks CLI, and the decisions behind it that need no workspace.
  */
 import { afterEach, describe, expect, it } from "vitest";
+import { waitUntilSettled } from "../scripts/deploy-folder.ts";
 import {
   afterFailedDeploy,
   chooseNamed,
@@ -13,7 +14,6 @@ import {
   shownId,
   traceOrigin,
 } from "../scripts/rollback.ts";
-import { waitUntilSettled } from "../scripts/snapshot-deploy.ts";
 import {
   appFolder,
   appUrl,

@@ -16,6 +16,7 @@
  */
 import { deployArgs, fail, failSafely } from "./cli.ts";
 import { deploymentReport } from "./deploy.ts";
+import { deployFolder } from "./deploy-folder.ts";
 import { readHistory } from "./history.ts";
 import { withMark } from "./marks.ts";
 import { readMarks, writeMarks } from "./marks-store.ts";
@@ -31,7 +32,6 @@ import {
   shownId,
   traceOrigin,
 } from "./rollback.ts";
-import { deploySnapshot } from "./snapshot-deploy.ts";
 
 failSafely();
 const { name, values, usageError } = deployArgs("rollback:app", {
@@ -136,7 +136,7 @@ if (values.list) {
   }
 
   if (target && snapshot) {
-    await deploySnapshot(name, app, snapshot);
+    await deployFolder(name, app, snapshot);
 
     // The row of the target, where every field is safe to print.
     const row = rows.find((each) => each.id === shownId(target.deployment_id));

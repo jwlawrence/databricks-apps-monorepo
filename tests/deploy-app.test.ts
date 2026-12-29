@@ -339,6 +339,20 @@ describe("deploy:app against the stand-in CLI", () => {
     expect(project.state().apps["sample-app"].activeDeploymentId).toBe(old);
     expectSafe(output, project.home);
   });
+
+  it("fails, with the logs, when the deploy does not print JSON", () => {
+    const { project, status, output } = deploy({
+      ...fixture({ logs: "crashed\n" }),
+      answers: { "apps deploy": { stdout: appFolder("sample-app") } },
+    });
+
+    expect(status).toBe(1);
+    expect(output).toContain("`databricks apps deploy` did not print JSON.");
+    expect(output).toContain("crashed");
+    expect(output).toContain("sample-app is NOT running this deployment.");
+    expect(output).not.toContain("/Workspace");
+    expectSafe(output, project.home);
+  });
 });
 
 describe("check:deploy-isolation against the stand-in CLI", () => {
