@@ -1,8 +1,9 @@
 /**
  * `pnpm run build:app <name>` builds one app and writes its deployable app
  * folder to build/apps/<name>. The folder is prebuilt: the server and client
- * output with the shared packages compiled in, plus a manifest of what the
- * platform has to install. It builds no other app and needs no credentials.
+ * output with the shared packages compiled in, a manifest of what the platform
+ * has to install, and `build-info.json`, which says which build it is. It
+ * builds no other app and needs no credentials.
  */
 import { spawnSync } from "node:child_process";
 import {
@@ -13,6 +14,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import {
+  BUILD_INFO_FILE,
+  type BuildInfo,
+  buildHash,
+  gitState,
+} from "./build-info.ts";
 import { apps, fail, failSafely, repo } from "./cli.ts";
 
 failSafely();
@@ -39,6 +46,9 @@ if (!command.test(appYaml)) {
     `apps/${name}/app.yaml must give its command as a one-line list, such as command: ["pnpm", "run", "start"].`,
   );
 }
+
+// Read before the build, so that nothing it writes counts as a change.
+const state = gitState(repo);
 
 const build = spawnSync("pnpm", ["run", "build"], {
   cwd: app,
@@ -96,6 +106,17 @@ writeFileSync(
 writeFileSync(
   path.join(folder, "app.yaml"),
   appYaml.replace(command, 'command: ["npm", "run", "start"]'),
+);
+
+// Written last: the hash covers every other file in the folder.
+const info: BuildInfo = {
+  ...state,
+  buildHash: buildHash(folder),
+  builtAt: new Date().toISOString(),
+};
+writeFileSync(
+  path.join(folder, BUILD_INFO_FILE),
+  `${JSON.stringify(info, null, 2)}\n`,
 );
 
 console.log(`Deployable app folder: ${path.relative(repo, folder)}`);

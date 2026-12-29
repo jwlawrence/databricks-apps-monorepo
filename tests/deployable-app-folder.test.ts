@@ -138,6 +138,30 @@ describe.each(APPS)("the deployable app folder of %s", (app) => {
     expect(readdirSync(outputRoot)).toEqual([app]);
   });
 
+  it("says in build-info.json which build it is", () => {
+    const info = buildInfoOf(folder);
+    // No other field, so no local path, user name or home folder.
+    expect(info).toEqual({
+      commit: run("git", ["rev-parse", "HEAD"], repo).output.trim(),
+      dirty: expect.any(Boolean),
+      buildHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      builtAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/),
+    });
+  });
+
+  it(
+    "gets the same build hash when built again, at a later time",
+    () => {
+      const first = buildInfoOf(folder);
+      const { status, output } = buildApp(app);
+      expect(status, output).toBe(0);
+      const second = buildInfoOf(folder);
+      expect(second.buildHash).toBe(first.buildHash);
+      expect(second.builtAt > first.builtAt).toBe(true);
+    },
+    5 * MINUTE,
+  );
+
   it("has no workspace dependency ranges", () => {
     const manifests = walk(folder).filter(
       ({ file }) => path.basename(file) === "package.json",
@@ -254,12 +278,123 @@ describe.each(APPS)("the deployable app folder of %s", (app) => {
   });
 });
 
+const buildInfoOf = (folder: string) =>
+  JSON.parse(readFileSync(path.join(folder, "build-info.json"), "utf8"));
+
+/**
+ * A repo made for the test, with a made-up app and a stand-in for its build, so
+ * its git state can be changed without touching this checkout.
+ */
+describe("build-info.json and the git checkout", () => {
+  const app = "sample-app";
+  let scratch: string;
+  let root: string;
+
+  const write = (file: string, content: string, mode?: number) => {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), content, { mode });
+  };
+
+  function build() {
+    const result = run(
+      process.execPath,
+      [path.join(root, "scripts", "build-app.ts"), app],
+      root,
+      cleanEnv({
+        PATH: `${path.join(root, "bin")}${path.delimiter}${process.env.PATH}`,
+      }),
+    );
+    expect(result.status, result.output).toBe(0);
+    return buildInfoOf(path.join(root, "build", "apps", app));
+  }
+
+  beforeAll(() => {
+    scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "build-info-")));
+    root = path.join(scratch, "repo");
+    cpSync(path.join(repo, "scripts"), path.join(root, "scripts"), {
+      recursive: true,
+    });
+    write("package.json", `{ "type": "module" }\n`);
+    write(
+      `apps/${app}/package.json`,
+      `{ "name": "sample-app", "scripts": { "start": "x" } }\n`,
+    );
+    write(`apps/${app}/app.yaml`, 'command: ["pnpm", "run", "start"]\n');
+    write(
+      "bin/pnpm",
+      "#!/bin/sh\nmkdir -p dist client/dist\necho server > dist/server.js\n",
+      0o755,
+    );
+    return () => rmSync(scratch, { recursive: true, force: true });
+  });
+
+  it("records the commit as unknown where there is no git checkout", () => {
+    const info = build();
+    expect(info).toEqual({
+      commit: "unknown",
+      dirty: false,
+      buildHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      builtAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/),
+    });
+  });
+
+  const git = (cwd: string, ...args: string[]) => {
+    const identity = ["-c", "user.name=t", "-c", "user.email=t@example.test"];
+    const result = run(
+      "git",
+      [...identity, "-c", "commit.gpgsign=false", ...args],
+      cwd,
+    );
+    expect(result.status, result.output).toBe(0);
+    return result.output.trim();
+  };
+
+  // A repo without its own checkout must not borrow one from a folder above.
+  it("does not record the commit of a checkout that contains the repo", () => {
+    git(scratch, "init", "--quiet");
+    git(scratch, "commit", "--quiet", "--allow-empty", "-m", "outer");
+    try {
+      expect(build()).toMatchObject({ commit: "unknown", dirty: false });
+    } finally {
+      rmSync(path.join(scratch, ".git"), { recursive: true, force: true });
+    }
+  });
+
+  it(
+    "records the commit and a dirty flag, neither of which changes the hash",
+    () => {
+      const { buildHash } = build();
+      // Without this the build's own output would make the tree dirty.
+      write(".gitignore", "build/\ndist/\n");
+      git(root, "init", "--quiet");
+      git(root, "add", "-A");
+      git(root, "commit", "--quiet", "-m", "first");
+      const first = git(root, "rev-parse", "HEAD");
+      expect(build()).toMatchObject({ commit: first, dirty: false, buildHash });
+
+      write("untracked.txt", "x\n");
+      expect(build()).toMatchObject({ commit: first, dirty: true, buildHash });
+
+      git(root, "add", "-A");
+      git(root, "commit", "--quiet", "-m", "second");
+      const second = git(root, "rev-parse", "HEAD");
+      expect(second).not.toBe(first);
+      expect(build()).toMatchObject({
+        commit: second,
+        dirty: false,
+        buildHash,
+      });
+    },
+    MINUTE,
+  );
+});
+
 // Builds both apps itself, so it does not depend on the folders left above. It
 // edits theme.css and restores it; if the run is killed outright, restore that
 // file with git.
 describe("changing the theme token and rebuilding", () => {
   it(
-    "changes the value in both apps' folders",
+    "changes the value and the build hash in both apps' folders",
     () => {
       const original = readFileSync(theme, "utf8");
       const before = `--orchard-brand:${brandColor()}`;
@@ -267,15 +402,20 @@ describe("changing the theme token and rebuilding", () => {
       const after = "--orchard-brand:#7a3e9d";
       expect(before).not.toBe(after);
 
-      const stylesAfterBuilding = () =>
+      const afterBuilding = () =>
         APPS.map((app) => {
           const { status, output } = buildApp(app);
           expect(status, output).toBe(0);
-          return textOf(path.join(outputRoot, app, "client/dist"), ".css");
+          const folder = path.join(outputRoot, app);
+          return {
+            styles: textOf(path.join(folder, "client/dist"), ".css"),
+            hash: buildInfoOf(folder).buildHash,
+          };
         });
 
       try {
-        for (const styles of stylesAfterBuilding()) {
+        const unchanged = afterBuilding();
+        for (const { styles } of unchanged) {
           expect(styles).toContain(before);
           expect(styles).not.toContain(after);
         }
@@ -284,9 +424,10 @@ describe("changing the theme token and rebuilding", () => {
           theme,
           original.replace(/(--orchard-brand:\s*)#[0-9a-f]{6};/, "$1#7a3e9d;"),
         );
-        for (const styles of stylesAfterBuilding()) {
+        for (const [i, { styles, hash }] of afterBuilding().entries()) {
           expect(styles).toContain(after);
           expect(styles).not.toContain(before);
+          expect(hash).not.toBe(unchanged[i]?.hash);
         }
       } finally {
         writeFileSync(theme, original);
