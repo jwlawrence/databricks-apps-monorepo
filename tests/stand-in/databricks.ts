@@ -45,21 +45,28 @@ if (override) {
   process.exit(override.status ?? 0);
 }
 
-const { values, positionals } = parseArgs({
-  args: argv,
-  allowPositionals: true,
-  options: {
-    output: { type: "string", short: "o" },
-    profile: { type: "string", short: "p" },
-    "source-code-path": { type: "string" },
-    "tail-lines": { type: "string" },
-    file: { type: "string" },
-    content: { type: "string" },
-    format: { type: "string" },
-    overwrite: { type: "boolean" },
-    recursive: { type: "boolean" },
-  },
-});
+function readArgs() {
+  try {
+    return parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: {
+        output: { type: "string", short: "o" },
+        profile: { type: "string", short: "p" },
+        "source-code-path": { type: "string" },
+        "tail-lines": { type: "string" },
+        file: { type: "string" },
+        content: { type: "string" },
+        format: { type: "string" },
+        overwrite: { type: "boolean" },
+        recursive: { type: "boolean" },
+      },
+    });
+  } catch (error) {
+    return refuse(`the stand-in: ${(error as Error).message}`);
+  }
+}
+const { values, positionals } = readArgs();
 const [group, command, first = "", second = ""] = positionals;
 
 function theApp(): FixtureApp {

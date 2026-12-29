@@ -1,7 +1,7 @@
 /**
- * The parts of `pnpm run deploy:app <name>` that need no workspace: what it
- * refuses, and how it judges what the workspace says. The deploy itself is
- * checked against the live workspace (seam 2), not here.
+ * `pnpm run deploy:app <name>` and `check:deploy-isolation`: the commands run
+ * as processes against a stand-in Databricks CLI, and the decisions behind
+ * them that need no workspace. The real platform is checked only by a live run.
  */
 import { spawnSync } from "node:child_process";
 import {
