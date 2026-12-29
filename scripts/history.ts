@@ -47,9 +47,11 @@ export function readBuildInfo(deployment: Deployment): BuildInfo | undefined {
  */
 export function readHistory(name: string) {
   const app = readJson(["apps", "get", name, "-o", "json"]) as AppInfo;
-  const listed = readJson(["apps", "list-deployments", name, "-o", "json"]) as
-    | Deployment[]
-    | null;
+  // The CLI may print nothing at all for an empty list.
+  const listed = readJson(
+    ["apps", "list-deployments", name, "-o", "json"],
+    "[]",
+  ) as Deployment[] | null;
   const deployments = listed ?? [];
   const builds = new Map<string, BuildInfo>();
   for (const deployment of deployments) {
