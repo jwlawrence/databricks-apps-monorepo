@@ -4,7 +4,7 @@
 >
 > **Coming back after a while?** Read the [Architecture changelog](#architecture-changelog) first.
 
-_Last updated: 2026-12-29, with per-app rollback (spec: issue #18)_
+_Last updated: 2026-12-29, PR #28_
 
 The terms used here (build, deployment, snapshot folder, origin, mark) are
 defined in [scripts/GLOSSARY.md](../scripts/GLOSSARY.md). What was observed on
@@ -231,5 +231,5 @@ What the architecture depends on and does not control:
 
 Newest first. One line per PR that changed the architecture: what changed and why, with links to the PR and any ADR.
 
-- 2026-12-29: Per-app rollback. Added `rollback:app`, `mark:app` and the guard in `deploy:app`; builds now carry build info; marks are new state, kept in one workspace file for each app; rollback depends on the platform's snapshot folders. Recovering one app from a bad shared change no longer needs a rebuild. Spec: issue #18.
+- 2026-12-29: Per-app rollback. Added `rollback:app`, `mark:app` and the guard in `deploy:app`; builds now carry build info; marks are new state, kept in one workspace file for each app; rollback depends on the platform's snapshot folders. Recovering one app from a bad shared change no longer needs a rebuild. PR #28, spec: issue #18.
 - 2026-12-27: Initial architecture, written down with the change above: a pnpm monorepo of AppKit apps and shared packages, each app built into its own deployable app folder and deployed as its own Databricks App. Spec: issue #1 (PR #16).
