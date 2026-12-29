@@ -118,6 +118,51 @@ export function chooseRollback(
   return { leaving, target: newest?.target };
 }
 
+/**
+ * What a rollback does when the newest deployment failed and was made after the
+ * active one, or nothing where that is not so. The failed build is the one being
+ * left, and no older build is chosen: the target is the active deployment, to
+ * deploy again, or nothing while the app is running it.
+ *
+ * This assumes that a deploy that fails leaves the previous deployment active.
+ * That has not been observed on the platform.
+ */
+export function afterFailedDeploy(
+  history: Deployment[],
+  {
+    active,
+    running,
+    named,
+  }: {
+    active: Deployment | undefined;
+    running: boolean;
+    /** The deployment named with `--to`, once `chooseNamed` has taken it. */
+    named?: Deployment;
+  },
+):
+  | { leaving: Deployment | undefined; target: Deployment | undefined }
+  | undefined {
+  const kept = leavingOf(history, active);
+  const [newest] = [...history].sort((a, b) => made(b) - made(a));
+  if (
+    !kept ||
+    newest?.status?.state !== "FAILED" ||
+    made(newest) <= made(kept)
+  ) {
+    return undefined;
+  }
+  // A failed deploy of the active build, or of the named one, leaves nothing:
+  // the mark would be on the build that stays or that is gone to.
+  const originOf = (each: Deployment) => traceOrigin(each, history).originId;
+  const keeps = [kept, named].some(
+    (each) => each && originOf(each) === originOf(newest),
+  );
+  return {
+    leaving: keeps ? undefined : newest,
+    target: named ?? (running ? undefined : kept),
+  };
+}
+
 /** Why a deployment named with `--to` is not deployed. */
 export type Refusal =
   "unknown" | "unsucceeded" | "no-snapshot" | "active" | "bad";

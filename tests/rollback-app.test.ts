@@ -4,6 +4,7 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  afterFailedDeploy,
   chooseNamed,
   chooseRollback,
   formatHistory,
@@ -544,6 +545,254 @@ describe("rollback:app against the stand-in CLI", () => {
   );
 });
 
+describe("rollback:app after a failed deploy, against the stand-in CLI", () => {
+  const marksFile = `/Workspace/Users/${USER}/databricks-apps-monorepo/${APP}.marks.json`;
+  // An id that redaction would take out, for the build that failed.
+  const F = B;
+  const FAILED_COMMIT = "fedcba9876543210fedcba9876543210fedcba98";
+  const failedBuild = {
+    [`${snapshotFolder(F)}/build-info.json`]: JSON.stringify({
+      commit: FAILED_COMMIT,
+      dirty: false,
+      buildHash: "e".repeat(64),
+      builtAt: at(3),
+    }),
+  };
+
+  let project: ReturnType<typeof standIn> | undefined;
+  afterEach(() => project?.cleanup());
+
+  /** A and D ran, D is active, and F, made after them, failed. */
+  const fixture = (over: Fixture["apps"][string] = {}): Fixture => ({
+    apps: {
+      [APP]: {
+        activeDeploymentId: D,
+        deployments: [
+          deployment(APP, A, at(1)),
+          deployment(APP, D, at(2)),
+          deployment(APP, F, at(3), { state: "FAILED" }),
+        ],
+        ...over,
+      },
+    },
+    files: { ...buildInfo(A), ...buildInfo(D), ...failedBuild },
+  });
+  const start = (state: Fixture) => {
+    project = standIn(state);
+    return project;
+  };
+  const rollBack = (...args: string[]) => {
+    const made = project as ReturnType<typeof standIn>;
+    return made.run("rollback-app", APP, "--profile", PROFILE, ...args);
+  };
+  const marks = () => {
+    const text = project?.state().files?.[marksFile];
+    return text === undefined ? undefined : JSON.parse(text).marks;
+  };
+  const marked = () =>
+    marks()?.map((mark: { originId: string }) => mark.originId);
+  /** The snapshot folder of each deploy made so far. */
+  const deployed = () =>
+    project
+      ?.calls()
+      .filter((call) => call[1] === "deploy")
+      .map((call) => call[call.indexOf("--source-code-path") + 1]);
+  const changes = () =>
+    project
+      ?.commands()
+      .filter((command) =>
+        ["workspace import", "apps start", "apps deploy"].includes(command),
+      );
+
+  it("marks the failed build and deploys nothing while the app runs", () => {
+    const made = start(fixture());
+    const { status, stdout, output } = rollBack();
+
+    expect(status).toBe(0);
+    expect(changes()).toEqual(["workspace import"]);
+    expect(marked()).toEqual([F]);
+    expect(stdout).toContain(`Marked the build of deployment ${F} bad.`);
+    expect(stdout).toContain(
+      `${APP} is still running the build of deployment ${D}. Nothing was deployed.`,
+    );
+    expect(stdout).toContain("`main` is unchanged");
+    expectSafe(output, made.home);
+  });
+
+  it("redeploys the active build of an app that is stopped", () => {
+    const made = start(fixture({ computeState: "STOPPED" }));
+    const { status, stdout, output } = rollBack();
+
+    expect(status).toBe(0);
+    expect(changes()).toEqual([
+      "workspace import",
+      "apps start",
+      "apps deploy",
+    ]);
+    expect(deployed()).toEqual([snapshotFolder(D)]);
+    expect(marked()).toEqual([F]);
+    expect(stdout).toContain(`${APP} now runs the build of deployment ${D},`);
+    expectSafe(output, made.home);
+  });
+
+  it("redeploys it when the app is not running, though compute is", () => {
+    start(fixture({ appState: "CRASHED" }));
+    expect(rollBack().status).toBe(0);
+    expect(changes()).toEqual(["workspace import", "apps deploy"]);
+    expect(deployed()).toEqual([snapshotFolder(D)]);
+  });
+
+  it("records the failed build's commit and hash with the mark", () => {
+    start(fixture());
+    rollBack();
+    expect(marks()).toEqual([
+      {
+        originId: F,
+        commit: FAILED_COMMIT,
+        buildHash: "e".repeat(64),
+        markedAt: expect.any(String),
+      },
+    ]);
+  });
+
+  it.each([
+    ["while the app runs", "ACTIVE", []],
+    ["when it redeploys", "STOPPED", [snapshotFolder(D)]],
+  ])("marks nothing with --no-mark %s", (_, computeState, deploys) => {
+    start(fixture({ computeState }));
+    const { status, stdout } = rollBack("--no-mark");
+
+    expect(status).toBe(0);
+    expect(deployed()).toEqual(deploys);
+    expect(marks()).toBeUndefined();
+    expect(stdout).not.toContain("Marked");
+  });
+
+  it("deploys the build named with --to, and marks the failed one", () => {
+    const made = start(fixture());
+    const { status, stdout, output } = rollBack("--to", A);
+
+    expect(status).toBe(0);
+    expect(deployed()).toEqual([snapshotFolder(A)]);
+    expect(marked()).toEqual([F]);
+    expect(stdout).toContain(`${APP} now runs the build of deployment ${A},`);
+    expectSafe(output, made.home);
+  });
+
+  it.each([
+    ["the active build", D, "already has the build"],
+    ["the failed build", F, "did not succeed"],
+  ])("still refuses --to %s and marks nothing", (_, id, message) => {
+    start(fixture({ computeState: "STOPPED" }));
+    const { status, stderr } = rollBack("--to", id);
+
+    expect(status).toBe(1);
+    expect(stderr).toContain(message);
+    expect(changes()).toEqual([]);
+  });
+
+  it("never marks the active build for a failed deploy of it", () => {
+    const made = start(
+      fixture({
+        computeState: "STOPPED",
+        deployments: [
+          deployment(APP, A, at(1)),
+          deployment(APP, D, at(2)),
+          deployment(APP, F, at(3), { copies: D, state: "FAILED" }),
+        ],
+      }),
+    );
+    const { status, stdout, output } = rollBack();
+
+    expect(status).toBe(0);
+    expect(deployed()).toEqual([snapshotFolder(D)]);
+    expect(marks()).toBeUndefined();
+    expect(stdout).not.toContain("Marked");
+    expectSafe(output, made.home);
+  });
+
+  it("does not mark the build named with --to, though a copy of it failed", () => {
+    start(
+      fixture({
+        deployments: [
+          deployment(APP, A, at(1)),
+          deployment(APP, D, at(2)),
+          deployment(APP, F, at(3), { copies: A, state: "FAILED" }),
+        ],
+      }),
+    );
+    expect(rollBack("--to", A).status).toBe(0);
+    expect(deployed()).toEqual([snapshotFolder(A)]);
+    expect(marks()).toBeUndefined();
+  });
+
+  it("does the same again on a second run", () => {
+    start(fixture());
+    expect(rollBack().status).toBe(0);
+    expect(rollBack().status).toBe(0);
+    expect(marked()).toEqual([F]);
+    expect(deployed()).toEqual([]);
+  });
+
+  it("goes back as usual when the failed deployment is the older one", () => {
+    start(
+      fixture({
+        deployments: [
+          deployment(APP, A, at(1)),
+          deployment(APP, F, at(2), { state: "FAILED" }),
+          deployment(APP, D, at(3)),
+        ],
+      }),
+    );
+    expect(rollBack().status).toBe(0);
+    expect(deployed()).toEqual([snapshotFolder(A)]);
+    expect(marked()).toEqual([D]);
+  });
+
+  const said = `${USER} at ${appUrl(APP)}, ${SERVICE_PRINCIPAL}, profile ${PROFILE}\n`;
+
+  it("keeps the mark, and names nothing, when the redeploy fails", () => {
+    const made = start(
+      fixture({
+        computeState: "STOPPED",
+        deployError: said,
+        logs: `crashed: ${said}`,
+      }),
+    );
+    const { status, stdout, stderr, output } = rollBack();
+
+    expect(status).toBe(1);
+    expect(marked()).toEqual([F]);
+    expect(stderr).toContain("crashed: <user> at <url>");
+    expect(stderr).toContain(`${APP} is NOT running this deployment.`);
+    expect(stdout).not.toContain("now runs");
+    expectSafe(output, made.home);
+  });
+
+  it("changes nothing when the active deployment has no snapshot", () => {
+    const active = deployment(APP, D, at(2));
+    active.deployment_artifacts = {} as never;
+    const made = start(
+      fixture({
+        computeState: "STOPPED",
+        deployments: [
+          deployment(APP, A, at(1)),
+          active,
+          deployment(APP, F, at(3), { state: "FAILED" }),
+        ],
+      }),
+    );
+    const { status, stderr, output } = rollBack();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain(
+      `Check out a good commit and run \`pnpm run deploy:app ${APP}\``,
+    );
+    expect(changes()).toEqual([]);
+    expectSafe(output, made.home);
+  });
+});
+
 describe("waiting for a deployment to settle", () => {
   const states = (...values: string[]) => {
     let reads = 0;
@@ -866,5 +1115,101 @@ describe("the build a --to rollback goes to", () => {
       "c",
       id,
     ]);
+  });
+});
+
+describe("a rollback after a deploy that failed", () => {
+  const a = deployment(APP, "a", at(1));
+  const b = deployment(APP, "b", at(2));
+  const f = deployment(APP, "f", at(3), { state: "FAILED" });
+  const choose = (
+    history: ReturnType<typeof deployment>[],
+    {
+      active = "b",
+      running = true,
+      named,
+    }: { active?: string; running?: boolean; named?: string } = {},
+  ) => {
+    const byId = (id?: string) =>
+      history.find((each) => each.deployment_id === id);
+    const choice = afterFailedDeploy(history, {
+      active: byId(active),
+      running,
+      named: byId(named),
+    });
+    return (
+      choice && [choice.leaving?.deployment_id, choice.target?.deployment_id]
+    );
+  };
+
+  it.each([
+    ["leaves the failed build and goes nowhere", {}, ["f", undefined]],
+    ["deploys the active one again", { running: false }, ["f", "b"]],
+    ["goes to a named one", { named: "a" }, ["f", "a"]],
+    [
+      "goes to a named one when not running",
+      { running: false, named: "a" },
+      ["f", "a"],
+    ],
+  ])("%s", (_, options, chosen) => {
+    // Not in the order they were made.
+    expect(choose([f, a, b], options)).toEqual(chosen);
+  });
+
+  it.each([
+    [
+      "the failed one is older than the active one",
+      [a, deployment(APP, "f", at(1), { state: "FAILED" }), b],
+    ],
+    // Listed first, so that sorting leaves it the newest.
+    ["it was made at the same time", [{ ...f, create_time: at(2) }, a, b]],
+    [
+      "a later deployment succeeded",
+      [a, b, f, deployment(APP, "c", at(4), { copies: "a" })],
+    ],
+    [
+      "the newest is still in progress",
+      [a, b, deployment(APP, "i", at(3), { state: "IN_PROGRESS" })],
+    ],
+    ["the newest succeeded", [a, b]],
+    ["there is no history", []],
+  ])("is not the case where %s", (_, history) => {
+    expect(choose(history)).toBeUndefined();
+  });
+
+  it("is not the case where no deployment is active", () => {
+    expect(choose([a, f], { active: "none" })).toBeUndefined();
+  });
+
+  it("holds where the history no longer has the active deployment", () => {
+    const choice = afterFailedDeploy([a, f], { active: b, running: false });
+    expect(choice).toEqual({ leaving: f, target: b });
+  });
+
+  it("is not the case where the absent active one is the newer", () => {
+    const later = deployment(APP, "c", at(4));
+    expect(
+      afterFailedDeploy([a, f], { active: later, running: true }),
+    ).toBeUndefined();
+  });
+
+  const ofB = deployment(APP, "f", at(3), { copies: "b", state: "FAILED" });
+  const ofA = deployment(APP, "f", at(3), { copies: "a", state: "FAILED" });
+
+  it.each([
+    ["while it runs", {}, [undefined, undefined]],
+    ["to be deployed again", { running: false }, [undefined, "b"]],
+    ["for a named one", { named: "a" }, [undefined, "a"]],
+  ])("leaves nothing of the active build %s", (_, options, chosen) => {
+    expect(choose([a, b, ofB], options)).toEqual(chosen);
+  });
+
+  // As the rule is written: the failed build is left, whatever it copied.
+  it("leaves a failed redeploy of an older build", () => {
+    expect(choose([a, b, ofA])).toEqual(["f", undefined]);
+  });
+
+  it("leaves nothing of the build that is named", () => {
+    expect(choose([a, b, ofA], { named: "a" })).toEqual([undefined, "a"]);
   });
 });
