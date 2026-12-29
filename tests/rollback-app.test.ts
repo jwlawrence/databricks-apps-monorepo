@@ -691,7 +691,7 @@ describe("rollback:app after a failed deploy, against the stand-in CLI", () => {
     expect(changes()).toEqual([]);
   });
 
-  it("never marks the active build for a failed deploy of it", () => {
+  it("rolls back as usual when only a redeploy of the active build failed", () => {
     const made = start(
       fixture({
         computeState: "STOPPED",
@@ -702,16 +702,15 @@ describe("rollback:app after a failed deploy, against the stand-in CLI", () => {
         ],
       }),
     );
-    const { status, stdout, output } = rollBack();
+    const { status, output } = rollBack();
 
     expect(status).toBe(0);
-    expect(deployed()).toEqual([snapshotFolder(D)]);
-    expect(marks()).toBeUndefined();
-    expect(stdout).not.toContain("Marked");
+    expect(deployed()).toEqual([snapshotFolder(A)]);
+    expect(marked()).toEqual([D]);
     expectSafe(output, made.home);
   });
 
-  it("does not mark the build named with --to, though a copy of it failed", () => {
+  it("marks the active build when only a redeploy of the named one failed", () => {
     start(
       fixture({
         deployments: [
@@ -723,7 +722,23 @@ describe("rollback:app after a failed deploy, against the stand-in CLI", () => {
     );
     expect(rollBack("--to", A).status).toBe(0);
     expect(deployed()).toEqual([snapshotFolder(A)]);
-    expect(marks()).toBeUndefined();
+    expect(marked()).toEqual([D]);
+  });
+
+  it("tries the same build again after a rollback deploy failed", () => {
+    start(
+      fixture({
+        deployError: "no room\n",
+        deployments: [deployment(APP, A, at(1)), deployment(APP, D, at(2))],
+      }),
+    );
+    expect(rollBack().status).toBe(1);
+    const second = rollBack();
+
+    expect(second.status).toBe(1);
+    expect(second.stderr).toContain("NOT running");
+    expect(deployed()).toEqual([snapshotFolder(A), snapshotFolder(A)]);
+    expect(marked()).toEqual([D]);
   });
 
   it("does the same again on a second run", () => {
@@ -1193,23 +1208,63 @@ describe("a rollback after a deploy that failed", () => {
     ).toBeUndefined();
   });
 
-  const ofB = deployment(APP, "f", at(3), { copies: "b", state: "FAILED" });
-  const ofA = deployment(APP, "f", at(3), { copies: "a", state: "FAILED" });
+  const c = deployment(APP, "c", at(3));
+  const copyOfB = deployment(APP, "r", at(4), {
+    copies: "b",
+    state: "FAILED",
+  });
+  const later = [
+    { running: true },
+    { running: false },
+    { running: false, named: "a" },
+  ];
+
+  it.each(later)(
+    "is not the case for a failed copy of an older build: %j",
+    (options) => {
+      expect(
+        choose([a, b, c, copyOfB], { active: "c", ...options }),
+      ).toBeUndefined();
+    },
+  );
+
+  it.each(later)(
+    "is not the case for a failed copy of the active build: %j",
+    (options) => {
+      expect(choose([a, b, copyOfB], options)).toBeUndefined();
+    },
+  );
 
   it.each([
-    ["while it runs", {}, [undefined, undefined]],
-    ["to be deployed again", { running: false }, [undefined, "b"]],
-    ["for a named one", { named: "a" }, [undefined, "a"]],
-  ])("leaves nothing of the active build %s", (_, options, chosen) => {
-    expect(choose([a, b, ofB], options)).toEqual(chosen);
-  });
+    ["while it runs", true, ["f", undefined]],
+    ["to redeploy the active build", false, ["f", "b"]],
+  ])(
+    "holds past a failed redeploy of the active build, %s",
+    (_, running, chosen) => {
+      expect(choose([a, b, f, copyOfB], { running })).toEqual(chosen);
+    },
+  );
 
-  // As the rule is written: the failed build is left, whatever it copied.
-  it("leaves a failed redeploy of an older build", () => {
-    expect(choose([a, b, ofA])).toEqual(["f", undefined]);
-  });
-
+  // Only a deploy made by hand can put a failed build's snapshot to use.
   it("leaves nothing of the build that is named", () => {
-    expect(choose([a, b, ofA], { named: "a" })).toEqual([undefined, "a"]);
+    const ofF = deployment(APP, "m", at(2), { copies: "f" });
+    expect(choose([a, ofF, b, f], { named: "m" })).toEqual([undefined, "m"]);
+  });
+});
+
+describe("the build a rollback goes to after a failed rollback", () => {
+  it("is the same as before, and the active build stays the one left", () => {
+    const [a, b, c] = ["a", "b", "c"].map((id, day) =>
+      deployment(APP, id, at(day + 1)),
+    );
+    const failed = deployment(APP, "r", at(4), {
+      copies: "b",
+      state: "FAILED",
+    });
+    const { leaving, target } = chooseRollback([a, b, c, failed], {
+      active: c,
+      marks: [{ originId: "c", markedAt: at(9) }],
+    });
+    expect([leaving?.deployment_id, target?.deployment_id]).toEqual(["c", "b"]);
   });
 });

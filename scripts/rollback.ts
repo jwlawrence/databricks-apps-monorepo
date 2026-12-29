@@ -124,6 +124,9 @@ export function chooseRollback(
  * left, and no older build is chosen: the target is the active deployment, to
  * deploy again, or nothing while the app is running it.
  *
+ * A rollback deployment that failed is passed over in finding the newest one:
+ * only a failed original build makes this so.
+ *
  * This assumes that a deploy that fails leaves the previous deployment active.
  * That has not been observed on the platform.
  */
@@ -143,7 +146,13 @@ export function afterFailedDeploy(
   | { leaving: Deployment | undefined; target: Deployment | undefined }
   | undefined {
   const kept = leavingOf(history, active);
-  const [newest] = [...history].sort((a, b) => made(b) - made(a));
+  const [newest] = history
+    .filter(
+      (each) =>
+        each.status?.state !== "FAILED" ||
+        traceOrigin(each, history).originId === each.deployment_id,
+    )
+    .sort((a, b) => made(b) - made(a));
   if (
     !kept ||
     newest?.status?.state !== "FAILED" ||
