@@ -277,7 +277,6 @@ describe("deploy:app against the stand-in CLI", () => {
         "-o",
         "text",
       ],
-      ["current-user", "me", "-o", "json"],
       ["workspace", "delete", folder, "--recursive"],
       [
         "workspace",
@@ -311,7 +310,7 @@ describe("deploy:app against the stand-in CLI", () => {
     const { project, status } = deploy(fixture({ computeState: "STOPPED" }));
 
     expect(status).toBe(0);
-    expect(project.commands().slice(5)).toEqual([
+    expect(project.commands().slice(4)).toEqual([
       "apps list",
       "apps start",
       "apps deploy",
@@ -712,7 +711,6 @@ describe("deploy:app with marks, against the stand-in CLI", () => {
   });
 
   const uploadsAndDeploys = [
-    "current-user me",
     "workspace delete",
     "workspace import-dir",
     "apps list",
@@ -731,7 +729,7 @@ describe("deploy:app with marks, against the stand-in CLI", () => {
 
     expect(output).toContain("sample-app is running.");
     expect(status).toBe(0);
-    expect(commands).toEqual(uploadsAndDeploys);
+    expect(commands).toEqual(["current-user me", ...uploadsAndDeploys]);
   });
 
   it("refuses the build mark:app marked, until its source changes", () => {

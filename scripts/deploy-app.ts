@@ -13,6 +13,7 @@ import path from "node:path";
 import { buildHash } from "./build-info.ts";
 import {
   clean,
+  currentUserName,
   databricks,
   deployArgs,
   fail,
@@ -62,10 +63,7 @@ if (!values.force) {
 }
 
 step("Uploading the deployable app folder");
-const user: { userName?: string } = JSON.parse(
-  must(["current-user", "me", "-o", "json"]),
-);
-const target = workspaceAppPath(user.userName ?? "", name);
+const target = workspaceAppPath(currentUserName(), name);
 // Emptied first: an upload only adds and overwrites, so a file that the build
 // no longer writes would otherwise stay and be deployed.
 const removal = databricks(["workspace", "delete", target, "--recursive"]);

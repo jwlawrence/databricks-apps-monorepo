@@ -5,18 +5,12 @@
  * file's name. Only `readMarks` and `writeMarks` know this, so that a service
  * could take its place.
  */
-import { databricks, fail, isMissing, must, readJson } from "./cli.ts";
+import { currentUserName, databricks, fail, isMissing, must } from "./cli.ts";
 import { workspaceAppPath } from "./deploy.ts";
 import { formatMarks, type Mark, parseMarks } from "./marks.ts";
 
-// Asked once, though a command reads the marks and then writes them.
-let userName: string | undefined;
-
 function marksPath(app: string) {
-  userName ??= (
-    readJson(["current-user", "me", "-o", "json"]) as { userName?: string }
-  ).userName;
-  const appFolder = workspaceAppPath(userName ?? "", app);
+  const appFolder = workspaceAppPath(currentUserName(), app);
   return {
     folder: appFolder.slice(0, appFolder.lastIndexOf("/")),
     fileName: `${app}.marks.json`,

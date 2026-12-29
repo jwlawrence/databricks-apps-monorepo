@@ -127,6 +127,17 @@ export function readJson(args: string[], ifBlank = ""): unknown {
   }
 }
 
+// Asked once, though a command may want it more than once.
+let userName: string | undefined;
+
+/** The name of the user the CLI is signed in as; empty if it gives none. */
+export function currentUserName(): string {
+  userName ??=
+    (readJson(["current-user", "me", "-o", "json"]) as { userName?: string })
+      .userName ?? "";
+  return userName;
+}
+
 /** Runs a CLI command that has to work, and returns what it printed. */
 export function must(args: string[], couldNotRun?: string): string {
   const result = databricks(args, { couldNotRun });
