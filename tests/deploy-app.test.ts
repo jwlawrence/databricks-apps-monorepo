@@ -33,6 +33,7 @@ import {
   standIn,
   USER,
 } from "./stand-in/harness.ts";
+import { expectSafe, PROFILE } from "./stand-in/output.ts";
 
 const repo = path.resolve(import.meta.dirname, "..");
 
@@ -269,6 +270,14 @@ describe("deploy:app against the stand-in CLI", () => {
     const folder = appFolder("sample-app");
     expect(project.calls()).toEqual([
       ["current-user", "me", "-o", "json"],
+      [
+        "workspace",
+        "export",
+        `${path.dirname(folder)}/sample-app.marks.json`,
+        "-o",
+        "text",
+      ],
+      ["current-user", "me", "-o", "json"],
       ["workspace", "delete", folder, "--recursive"],
       [
         "workspace",
@@ -302,7 +311,7 @@ describe("deploy:app against the stand-in CLI", () => {
     const { project, status } = deploy(fixture({ computeState: "STOPPED" }));
 
     expect(status).toBe(0);
-    expect(project.commands().slice(3)).toEqual([
+    expect(project.commands().slice(5)).toEqual([
       "apps list",
       "apps start",
       "apps deploy",
@@ -422,15 +431,16 @@ console.log(JSON.stringify([name, values, extra, env.DATABRICKS_CONFIG_PROFILE])
     expect(stderr).toContain(usage);
   });
 
-  it.each(["deploy-app", "check-deploy-isolation"])(
+  it.each([
+    ["deploy-app", "[--force] [--profile <profile>]"],
+    ["check-deploy-isolation", "[--profile <profile>]"],
+  ])(
     "%s prints usage for an unknown flag and calls nothing",
-    (script) => {
+    (script, flags) => {
       const { status, stderr } = project.run(script, "sample-app", "--no-such");
       expect(status).toBe(1);
       expect(stderr).toContain("--no-such");
-      expect(stderr).toMatch(
-        /^Usage: pnpm run \S+ <name> \[--profile <profile>\], where <name> is one of: /m,
-      );
+      expect(stderr).toContain(`<name> ${flags}, where <name> is one of: `);
       expect(project.calls()).toEqual([]);
     },
   );
@@ -601,5 +611,195 @@ describe("CLI output that is printed after a failure", () => {
   it("keeps what explains the failure", () => {
     const line = "npm error ENOTFOUND registry.npmjs.org 01f20228ccb81858";
     expect(redact(line, undefined)).toBe(line);
+  });
+});
+
+describe("deploy:app with marks, against the stand-in CLI", () => {
+  let project: ReturnType<typeof standIn>;
+  afterEach(() => project.cleanup());
+
+  const active = "01f0aaaa0000000000000000000000a1";
+  // Shapes that redaction takes out of other text.
+  const uuidId = "9a8b7c6d-1234-4abc-9def-0123456789ab";
+  const longId = "123456789012345678";
+  const marksFile = (app: string) =>
+    `${path.dirname(appFolder(app))}/${app}.marks.json`;
+  const marksOf = (...marks: { originId: string; buildHash?: string }[]) =>
+    JSON.stringify({
+      version: 1,
+      marks: marks.map((mark) => ({
+        ...mark,
+        markedAt: "2026-01-03T10:00:00.000Z",
+      })),
+    });
+
+  /**
+   * A project whose app has been deployed once, and the hash of the build that
+   * deploy made: the next one makes the same build.
+   */
+  const deployedOnce = () => {
+    project = standIn({
+      apps: {
+        "sample-app": {
+          activeDeploymentId: active,
+          deployments: [
+            deployment("sample-app", active, "2026-01-02T10:00:00Z"),
+          ],
+        },
+        "other-app": {},
+      },
+      files: { [`${appFolder("sample-app")}/app.yaml`]: "old" },
+    });
+    expect(project.run("deploy-app", "sample-app").status).toBe(0);
+    const built = path.join(project.root, "build/apps/sample-app");
+    const { buildHash } = JSON.parse(
+      readFileSync(path.join(built, "build-info.json"), "utf8"),
+    );
+    return buildHash as string;
+  };
+
+  /** Deploys, and returns only the calls this deploy made. */
+  const deployAgain = (...flags: string[]) => {
+    const before = project.calls().length;
+    const result = project.run(
+      "deploy-app",
+      "sample-app",
+      "--profile",
+      PROFILE,
+      ...flags,
+    );
+    expectSafe(result.output, project.home);
+    return {
+      ...result,
+      commands: project.commands().slice(before),
+    };
+  };
+
+  it("refuses a build marked bad, names it and uploads nothing", () => {
+    const hash = deployedOnce();
+    project.addFile(
+      marksFile("sample-app"),
+      marksOf(
+        { originId: uuidId, buildHash: hash },
+        { originId: longId, buildHash: hash },
+      ),
+    );
+    const before = project.state();
+
+    const { status, stderr, commands } = deployAgain();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain("marked bad");
+    expect(stderr).toContain(uuidId);
+    expect(stderr).toContain(longId);
+    expect(stderr).toContain("pnpm run deploy:app sample-app --force");
+    expect(commands).toEqual(["current-user me", "workspace export"]);
+    expect(project.state()).toEqual(before);
+  });
+
+  const uploadsAndDeploys = [
+    "current-user me",
+    "workspace delete",
+    "workspace import-dir",
+    "apps list",
+    "apps deploy",
+    "apps get",
+  ];
+
+  it("deploys a marked build with --force, without reading the marks", () => {
+    const hash = deployedOnce();
+    project.addFile(
+      marksFile("sample-app"),
+      marksOf({ originId: uuidId, buildHash: hash }),
+    );
+
+    const { status, output, commands } = deployAgain("--force");
+
+    expect(output).toContain("sample-app is running.");
+    expect(status).toBe(0);
+    expect(commands).toEqual(uploadsAndDeploys);
+  });
+
+  it("refuses the build mark:app marked, until its source changes", () => {
+    deployedOnce();
+    expect(project.run("mark-app", "sample-app", "--bad").status).toBe(0);
+    const marks = project.state().files?.[marksFile("sample-app")];
+
+    expect(deployAgain().status).toBe(1);
+
+    project.write(
+      "apps/sample-app/app.yaml",
+      'command: ["pnpm", "run", "start"]\nenv: []\n',
+    );
+    const { status, commands } = deployAgain();
+    expect(status).toBe(0);
+    expect(commands).toEqual([
+      "current-user me",
+      "workspace export",
+      ...uploadsAndDeploys,
+    ]);
+    expect(project.state().files?.[marksFile("sample-app")]).toBe(marks);
+  });
+
+  it.each([
+    ["with no hash", "sample-app", false],
+    ["on another app", "other-app", true],
+  ])("deploys despite a mark %s", (_, app, hashed) => {
+    const hash = deployedOnce();
+    project.addFile(
+      marksFile(app),
+      marksOf({ originId: uuidId, buildHash: hashed ? hash : undefined }),
+    );
+
+    const { status, commands } = deployAgain();
+
+    expect(status).toBe(0);
+    expect(commands).toEqual([
+      "current-user me",
+      "workspace export",
+      ...uploadsAndDeploys,
+    ]);
+  });
+
+  it("uploads nothing when the marks file cannot be read", () => {
+    deployedOnce();
+    project.addFile(marksFile("sample-app"), "{ not marks");
+    const before = project.state();
+
+    const { status, stderr, commands } = deployAgain();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain("sample-app.marks.json");
+    expect(commands).toEqual(["current-user me", "workspace export"]);
+    expect(project.state()).toEqual(before);
+  });
+});
+
+describe("deploy:app when reading the marks fails", () => {
+  let project: ReturnType<typeof standIn>;
+  afterEach(() => project.cleanup());
+
+  it("uploads nothing and says nothing about the user", () => {
+    project = standIn({
+      apps: { "sample-app": {} },
+      answers: {
+        "workspace export": {
+          status: 1,
+          stderr: `Error: ${USER} may not read ${appUrl("sample-app")}\n`,
+        },
+      },
+    });
+
+    const { status, output } = project.run(
+      "deploy-app",
+      "sample-app",
+      "--profile",
+      PROFILE,
+    );
+
+    expect(status).toBe(1);
+    expect(output).toContain("<user> may not read <url>");
+    expectSafe(output, project.home);
+    expect(project.commands()).toEqual(["current-user me", "workspace export"]);
   });
 });
