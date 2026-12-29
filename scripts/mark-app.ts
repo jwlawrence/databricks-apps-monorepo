@@ -1,0 +1,48 @@
+/**
+ * `pnpm run mark:app <name> (--bad | --good) [<deployment-id>]` marks a build
+ * of one app bad, or removes the mark, and prints the history. With no id it
+ * takes the active deployment. It deploys, starts and stops nothing.
+ *
+ * It signs in as the Databricks CLI does, with `--profile <profile>` or
+ * DATABRICKS_CONFIG_PROFILE. What it prints is meant to be safe to paste into
+ * the repo: no profile, host, user or app URL.
+ */
+import { deployArgs, fail, failSafely } from "./cli.ts";
+import { readHistory } from "./history.ts";
+import { withMark, withoutMark } from "./marks.ts";
+import { readMarks, writeMarks } from "./marks-store.ts";
+import { formatHistory, historyRows, markFor } from "./rollback.ts";
+
+failSafely();
+const { name, values, extra, usageError } = deployArgs("mark:app", {
+  options: { bad: { type: "boolean" }, good: { type: "boolean" } },
+  positional: true,
+  usage: "(--bad | --good) [<deployment-id>] [--profile <profile>]",
+});
+if (Boolean(values.bad) === Boolean(values.good)) usageError();
+
+const { deployments, ...shown } = readHistory(name);
+const id = extra ?? shown.activeId;
+const deployment = deployments.find((each) => each.deployment_id === id);
+if (!deployment) {
+  const why =
+    extra === undefined
+      ? `${name} has no active deployment in its history. Give a deployment id.`
+      : `That deployment id is not in the history of ${name}.`;
+  fail(
+    `${why} Nothing was changed. \`pnpm run rollback:app ${name} --list\` shows the ids.`,
+  );
+}
+
+const before = readMarks(name);
+const mark = markFor(
+  deployment,
+  deployments,
+  shown.builds,
+  new Date().toISOString(),
+);
+const marks = values.bad
+  ? withMark(before, mark)
+  : withoutMark(before, mark.originId);
+writeMarks(name, marks);
+console.log(formatHistory(historyRows(deployments, { ...shown, marks })));

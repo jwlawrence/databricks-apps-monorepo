@@ -1,8 +1,10 @@
 /**
  * The decisions behind `rollback-app.ts` that need no workspace: where each
- * deployment's build came from, and how an app's history is printed.
+ * deployment's build came from, whether it is bad, and how an app's history is
+ * printed.
  */
 import type { BuildInfo } from "./build-info.ts";
+import type { Mark } from "./marks.ts";
 
 /** The fields of `databricks apps list-deployments -o json` that are read. */
 export interface Deployment {
@@ -57,6 +59,38 @@ export function traceOrigin(
   return { originId, origin };
 }
 
+/** Whether a deployment's origin is marked. */
+export function isBad(
+  deployment: Deployment,
+  history: Deployment[],
+  marks: Mark[],
+): boolean {
+  const { originId } = traceOrigin(deployment, history);
+  return marks.some((mark) => mark.originId === originId);
+}
+
+/**
+ * The mark for the build a deployment runs: its origin, with the commit and
+ * build hash where a snapshot of that build has them. `builds` is by
+ * deployment id. A rollback deployment's snapshot is a copy of its origin's, so
+ * it serves where the origin's cannot be read.
+ */
+export function markFor(
+  deployment: Deployment,
+  history: Deployment[],
+  builds: ReadonlyMap<string, BuildInfo>,
+  markedAt: string,
+): Mark {
+  const { originId } = traceOrigin(deployment, history);
+  const build = builds.get(originId) ?? builds.get(deployment.deployment_id);
+  return {
+    originId,
+    commit: build?.commit === "unknown" ? undefined : build?.commit,
+    buildHash: build?.buildHash,
+    markedAt,
+  };
+}
+
 /** The `build-info.json` of a snapshot, or nothing if it is not one. */
 export function parseBuildInfo(text: string): BuildInfo | undefined {
   let value: unknown;
@@ -92,6 +126,7 @@ export interface HistoryRow {
   createdAt: string;
   /** Shortened, and marked if the working tree was dirty. */
   commit: string | undefined;
+  bad: boolean;
   state: string;
   active: boolean;
   /** The origin, for a rollback deployment. */
@@ -104,7 +139,12 @@ export function historyRows(
   {
     activeId,
     builds,
-  }: { activeId?: string; builds: ReadonlyMap<string, BuildInfo> },
+    marks,
+  }: {
+    activeId?: string;
+    builds: ReadonlyMap<string, BuildInfo>;
+    marks: Mark[];
+  },
 ): HistoryRow[] {
   const made = ({ create_time = "" }: Deployment) =>
     Date.parse(create_time) || 0;
@@ -121,6 +161,7 @@ export function historyRows(
           shaped(deployment.create_time, /^\d{4}-\d\d-\d\dT[\d:.+-]+Z?$/) ??
           "unknown",
         commit: commit && build?.dirty ? `${commit} (dirty)` : commit,
+        bad: isBad(deployment, history, marks),
         state: shaped(deployment.status?.state, /^[A-Z_]+$/) ?? "UNKNOWN",
         active: id === activeId,
         rollbackOf: originId === id ? undefined : shownId(originId),
@@ -131,11 +172,12 @@ export function historyRows(
 /** The rows as a table with one line for each, under a line of headings. */
 export function formatHistory(rows: HistoryRow[]): string {
   const table = [
-    ["ID", "CREATED", "COMMIT", "STATE", "ACTIVE", "ROLLBACK OF"],
+    ["ID", "CREATED", "COMMIT", "BAD", "STATE", "ACTIVE", "ROLLBACK OF"],
     ...rows.map((row) => [
       row.id,
       row.createdAt,
       row.commit ?? "commit unknown",
+      row.bad ? "bad" : "",
       row.state,
       row.active ? "active" : "",
       row.rollbackOf ?? "",

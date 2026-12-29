@@ -21,6 +21,7 @@
     "build:app": "node scripts/build-app.ts",
     "deploy:app": "node scripts/deploy-app.ts",
     "rollback:app": "node scripts/rollback-app.ts",
+    "mark:app": "node scripts/mark-app.ts",
     "check:deploy-isolation": "node scripts/check-deploy-isolation.ts",
     "check:agent-diff": "node scripts/check-agent-diff.ts"
   }
