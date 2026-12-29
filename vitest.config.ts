@@ -13,5 +13,9 @@ export default defineConfig({
       "build/**",
       "templates/**",
     ],
+    // Many tests run a command as a process, several times over, against the
+    // stand-in CLI. Each run takes a second or two on a CI runner, so the
+    // default of 5 seconds is too short there.
+    testTimeout: 30_000,
   },
 });

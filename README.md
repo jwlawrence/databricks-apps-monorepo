@@ -22,7 +22,7 @@ rollbacks are in [scripts/GLOSSARY.md](scripts/GLOSSARY.md).
 
 Everything ran on Databricks Free Edition; the free trial was not needed.
 Deploying from GitHub Actions was [cut](#cut-order-and-what-was-not-done), and
-the checks workflow has been written but never run.
+the checks workflow first ran on the pull request for per-app rollback (#28).
 
 ## How it fits together
 
@@ -73,7 +73,7 @@ flowchart LR
 | `packages/*`         | Shared packages the apps import.                                      |
 | `packages/data`      | `@orchard/data`: hard-coded rows, no data services.                   |
 | `packages/ui`        | `@orchard/ui`: shared theme, header and sortable table.               |
-| `.github/workflows`  | CI: `pnpm run check` on PRs and `main`; never run yet.                |
+| `.github/workflows`  | CI: `pnpm run check` on PRs and `main`.                               |
 | `scripts/`           | Behind `build:app`, `deploy:app`, `rollback:app`, `mark:app`, checks. |
 | `tests/`             | Tests of the folder, scripts, diff check and lint rule.               |
 | `docs/`              | The architecture doc, and notes for coding agents.                    |
@@ -1183,14 +1183,14 @@ claimed here:
 
 The spec set the order in which work would be dropped if time ran short.
 
-| Cut order, first to go first    | Outcome                                                                                                                     |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| 1. GitHub Actions               | **Partly cut.** Deploying from CI was not built or tried. `.github/workflows/checks.yml` runs the checks and has never run. |
-| 2. The lint rule                | Done.                                                                                                                       |
-| 3. The whole-repo fallback      | Not done: not needed, because building and uploading worked.                                                                |
-| 4. The custom template          | Done.                                                                                                                       |
-| 5. The control run              | Done.                                                                                                                       |
-| 6. Polishing for public readers | Done for this README. The `README.md` files under `apps/` and `templates/` are still largely the AppKit scaffold's text.    |
+| Cut order, first to go first    | Outcome                                                                                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. GitHub Actions               | **Partly cut.** Deploying from CI was not built or tried. `.github/workflows/checks.yml` runs the checks; it first ran on pull request #28. |
+| 2. The lint rule                | Done.                                                                                                                                       |
+| 3. The whole-repo fallback      | Not done: not needed, because building and uploading worked.                                                                                |
+| 4. The custom template          | Done.                                                                                                                                       |
+| 5. The control run              | Done.                                                                                                                                       |
+| 6. Polishing for public readers | Done for this README. The `README.md` files under `apps/` and `templates/` are still largely the AppKit scaffold's text.                    |
 
 Also not done:
 
