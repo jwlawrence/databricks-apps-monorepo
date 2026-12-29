@@ -230,6 +230,41 @@ describe("mark:app against the stand-in CLI", () => {
     },
   );
 
+  /** A mark for a build none of whose deployments the history still has. */
+  const orphan = {
+    originId: "01f0gone",
+    buildHash: "9".repeat(64),
+    markedAt: at(5),
+  };
+  const withOrphan = () =>
+    fixture({
+      [marksPath(APP)]: JSON.stringify({
+        version: 1,
+        marks: [orphan, { originId: A, markedAt: at(6) }],
+      }),
+    });
+
+  it("removes with --good the mark of a build that has left the history", () => {
+    const { home } = start(withOrphan());
+
+    const { status, stdout, output } = mark(APP, "--good", orphan.originId);
+
+    expect(status).toBe(0);
+    expect(stored().marks).toEqual([{ originId: A, markedAt: at(6) }]);
+    expect(bad(stdout)).toEqual([B, A]);
+    expectSafe(output, home);
+  });
+
+  it("does not mark a build that has left the history, marked before or not", () => {
+    const { commands } = start(withOrphan());
+
+    const { status, output } = mark(APP, "--bad", orphan.originId);
+
+    expect(status).toBe(1);
+    expect(output).toContain("not in the history of sample-app");
+    expect(commands()).not.toContain("workspace import");
+  });
+
   it("marks the active build though the history no longer has it", () => {
     const gone = deployment(APP, "01f0gone", at(4));
     start({
