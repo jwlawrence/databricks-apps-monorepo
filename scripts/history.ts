@@ -5,18 +5,27 @@ import {
   parseBuildInfo,
 } from "./build-info.ts";
 import { readJson, readWorkspaceFile } from "./cli.ts";
-import { type AppInfo, activeOf, type Deployment } from "./deploy.ts";
+import { type AppInfo, activeOf, type Deployment, shownId } from "./deploy.ts";
 
 /**
  * The `build-info.json` in a deployment's own snapshot folder. There is none
  * for a build from before the file was written, or for a deployment without a
- * snapshot. Any other failure to read it stops the command.
+ * snapshot. Any other failure to read it stops the command, and so does a file
+ * that is not build info.
  */
 export function readBuildInfo(deployment: Deployment): BuildInfo | undefined {
   const snapshot = deployment.deployment_artifacts?.source_code_path;
   if (!snapshot) return undefined;
   const text = readWorkspaceFile(`${snapshot}/${BUILD_INFO_FILE}`);
-  return text === undefined ? undefined : parseBuildInfo(text);
+  if (text === undefined) return undefined;
+  const build = parseBuildInfo(text);
+  if (build) return build;
+  // Read as "no build info", a damaged file would hide a build that is marked
+  // bad by its hash. An id is printed as it is, where `fail` would redact it.
+  console.error(
+    `The ${BUILD_INFO_FILE} of deployment ${shownId(deployment.deployment_id)} cannot be read: it is not a build info file. Whether that build is marked bad cannot be told, so nothing was changed.`,
+  );
+  process.exit(1);
 }
 
 /**

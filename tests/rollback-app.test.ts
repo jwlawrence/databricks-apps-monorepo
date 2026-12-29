@@ -373,6 +373,36 @@ describe("rollback:app against the stand-in CLI", () => {
     expectSafe(output, made.home);
   });
 
+  it.each([
+    ["plain", []],
+    ["--to", ["--to", B]],
+    ["--list", ["--list"]],
+  ])("stops when a snapshot's build info is damaged (%s)", (_, args) => {
+    // B's build is marked bad by its hash, under an origin the history has
+    // lost. Read as "no build info", B would pass for a good build.
+    const made = start(
+      fixture(
+        {},
+        {
+          files: {
+            ...buildInfo(C),
+            [`${snapshotFolder(B)}/build-info.json`]: '{"commit": "0123',
+            [marksFile]: JSON.stringify({
+              version: 1,
+              marks: [{ originId: D, buildHash: HASHES[B], markedAt: at(5) }],
+            }),
+          },
+        },
+      ),
+    );
+    const { status, output } = rollBack(...args);
+    expect(status).toBe(1);
+    expect(output).toContain(`build-info.json of deployment ${B}`);
+    expect(output).toContain("cannot be read");
+    expect(changes()).toEqual([]);
+    expectSafe(output, made.home);
+  });
+
   it("deploys nothing when the marks file cannot be read", () => {
     const made = start(fixture({}, { files: { [marksFile]: "{ oops" } }));
     const { status, output } = rollBack();

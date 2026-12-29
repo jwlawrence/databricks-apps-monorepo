@@ -451,8 +451,10 @@ read at all.
   restores the app's own code and the shared packages compiled into it;
   transitive dependencies may be newer than when the build first ran.
 - **One unreadable snapshot stops every rollback.** If a `build-info.json`
-  cannot be read for a reason other than not being there, the commands stop,
-  since reading it as "no build info" could hide a build that is marked bad.
+  cannot be read for a reason other than not being there, or is damaged, the
+  commands stop, `--list` and `mark:app` included, since reading it as "no build
+  info" could hide a build that is marked bad. What is left is the manual
+  route: deploying a snapshot folder with the Databricks CLI.
 - **A dead end.** If the newest deployment failed, the active build is marked
   bad and no other build is left, `rollback:app` exits with an error and
   changes nothing: the failed build is not marked and a stopped app is not
