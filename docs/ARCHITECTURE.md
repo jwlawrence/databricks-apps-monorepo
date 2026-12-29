@@ -23,10 +23,13 @@ flowchart LR
   cli --> workspace["Databricks workspace<br/>Free Edition"]
   workspace --> npm["npm registry<br/>install on deploy"]
   viewer(["Signed-in workspace user"]) --> workspace
-  ci["GitHub Actions<br/>checks only"] -.-> commands
+  ci["GitHub Actions<br/>checks and PR review"] -.-> commands
+  ci --> reviewer["External reviewer<br/>OpenAI model through Codex"]
 ```
 
-GitHub Actions runs the pre-merge checks and never signs in to the workspace.
+GitHub Actions runs the pre-merge checks, and sends each pull request to an
+external reviewer that posts its review as a PR comment. It never signs in to
+the workspace.
 
 ## Containers and modules
 
@@ -208,12 +211,13 @@ erDiagram
 
 ## External services and config
 
-| Service                             | Used for                                                                                                                        | Config / env vars                                                                             |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Databricks workspace (Free Edition) | Runs each app as a Databricks App; holds the deployment history, the snapshot folders, the uploaded builds and the marks files. | Reached only through the CLI.                                                                 |
-| Databricks CLI                      | Every call to the workspace: `apps`, `workspace` and `current-user` commands.                                                   | `--profile <profile>` or `DATABRICKS_CONFIG_PROFILE`; signed in with `databricks auth login`. |
-| npm registry                        | The platform installs each deployment's dependencies on deploy; the checks install a built folder.                              | None.                                                                                         |
-| GitHub Actions                      | The pre-merge checks (`pnpm run check`). No deploys.                                                                            | `.github/workflows/checks.yml`                                                                |
+| Service                               | Used for                                                                                                                                                | Config / env vars                                                                                                                                                                     |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Databricks workspace (Free Edition)   | Runs each app as a Databricks App; holds the deployment history, the snapshot folders, the uploaded builds and the marks files.                         | Reached only through the CLI.                                                                                                                                                         |
+| Databricks CLI                        | Every call to the workspace: `apps`, `workspace` and `current-user` commands.                                                                           | `--profile <profile>` or `DATABRICKS_CONFIG_PROFILE`; signed in with `databricks auth login`.                                                                                         |
+| npm registry                          | The platform installs each deployment's dependencies on deploy; the checks install a built folder.                                                      | None.                                                                                                                                                                                 |
+| GitHub Actions                        | The pre-merge checks (`pnpm run check`). No deploys.                                                                                                    | `.github/workflows/checks.yml`                                                                                                                                                        |
+| External review (Codex, Azure OpenAI) | An independent review of each pull request by a non-Claude model, posted as a PR comment. Runs when a PR opens and when the `re-review` label is added. | `.github/workflows/codex-review.yml`, `.github/codex/review.md`; secret `OPENAI_API_KEY`; optional variables `CODEX_RESPONSES_ENDPOINT`, `CODEX_REVIEW_MODEL`, `CODEX_REVIEW_EFFORT`. |
 
 Running an app locally needs a gitignored `.env` in the app
 (`DATABRICKS_CONFIG_PROFILE`, `DATABRICKS_APP_PORT`, `FLASK_RUN_HOST`); see the
@@ -231,5 +235,6 @@ What the architecture depends on and does not control:
 
 Newest first. One line per PR that changed the architecture: what changed and why, with links to the PR and any ADR.
 
+- 2026-12-29: External review. Added the Codex review workflow: each pull request is reviewed by an OpenAI model, which reads the checkout read-only and posts a PR comment. A new external service and a new secret, `OPENAI_API_KEY`. PR #28.
 - 2026-12-29: Per-app rollback. Added `rollback:app`, `mark:app` and the guard in `deploy:app`; builds now carry build info; marks are new state, kept in one workspace file for each app; rollback depends on the platform's snapshot folders. Recovering one app from a bad shared change no longer needs a rebuild. PR #28, spec: issue #18.
 - 2026-12-27: Initial architecture, written down with the change above: a pnpm monorepo of AppKit apps and shared packages, each app built into its own deployable app folder and deployed as its own Databricks App. Spec: issue #1 (PR #16).
