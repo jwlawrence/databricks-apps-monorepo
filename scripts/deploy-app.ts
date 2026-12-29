@@ -16,6 +16,7 @@ import {
   deployArgs,
   fail,
   failSafely,
+  isMissing,
   must,
   repo,
 } from "./cli.ts";
@@ -46,10 +47,7 @@ const target = workspaceAppPath(user.userName ?? "", name);
 // Emptied first: an upload only adds and overwrites, so a file that the build
 // no longer writes would otherwise stay and be deployed.
 const removal = databricks(["workspace", "delete", target, "--recursive"]);
-if (
-  removal.status !== 0 &&
-  !/does(n't| not) exist|RESOURCE_DOES_NOT_EXIST/i.test(removal.stderr)
-) {
+if (removal.status !== 0 && !isMissing(removal.stderr)) {
   fail(`Could not empty the app's workspace folder.\n${removal.stderr}`);
 }
 // Not `databricks sync`: it skips gitignored files, which the folder is.

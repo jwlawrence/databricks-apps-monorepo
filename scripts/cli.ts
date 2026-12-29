@@ -107,6 +107,10 @@ export function databricks(
   return result;
 }
 
+/** Whether a `databricks workspace` command failed because nothing is there. */
+export const isMissing = (stderr: string) =>
+  /does(n't| not) exist|RESOURCE_DOES_NOT_EXIST/i.test(stderr);
+
 /** Runs a CLI command that has to work, and returns what it printed. */
 export function must(args: string[], couldNotRun?: string): string {
   const result = databricks(args, { couldNotRun });
