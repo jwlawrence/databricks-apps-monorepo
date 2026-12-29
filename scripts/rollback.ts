@@ -276,6 +276,87 @@ export function chooseNamed(
 }
 
 /**
+ * What a rollback marks bad, unless told not to, and what it deploys. `stays`
+ * says that the app keeps its active build, so that no target is no error.
+ */
+export interface Plan {
+  marking: Deployment[];
+  target: Deployment | undefined;
+  stays: boolean;
+}
+
+const present = (deployments: (Deployment | undefined)[]) =>
+  deployments.filter((each) => each !== undefined);
+
+/**
+ * What a rollback without `--to` does. After a deploy that failed the app keeps
+ * its active build, as `afterFailedDeploy` has it, unless that build is bad:
+ * then the failed build and the active one are both left, for the build an
+ * ordinary rollback goes to.
+ */
+export function planRollback(
+  history: Deployment[],
+  {
+    active,
+    running,
+    marks,
+    builds,
+  }: {
+    active: Deployment | undefined;
+    running: boolean;
+    marks: Mark[];
+    builds: Builds;
+  },
+): Plan {
+  const failed = afterFailedDeploy(history, { active, running, builds });
+  const current = leavingOf(history, active);
+  if (failed && !(current && isBad(current, history, marks, builds))) {
+    return {
+      marking: present([failed.leaving]),
+      target: failed.target,
+      stays: true,
+    };
+  }
+  const { leaving, target } = chooseRollback(history, {
+    active,
+    marks,
+    builds,
+  });
+  return { marking: present([failed?.leaving, leaving]), target, stays: false };
+}
+
+/**
+ * What a rollback to the deployment `id`, named with `--to`, does, or why it is
+ * refused. It leaves the active build and, after a deploy that failed, the
+ * failed build too, unless that is the build it goes to.
+ */
+export function planNamed(
+  history: Deployment[],
+  id: string,
+  options: {
+    active: Deployment | undefined;
+    marks: Mark[];
+    builds: Builds;
+    force: boolean;
+  },
+): { refusal: Refusal } | (Plan & { refusal?: undefined; target: Deployment }) {
+  const choice = chooseNamed(history, id, options);
+  if (choice.refusal !== undefined) return choice;
+  const failed = afterFailedDeploy(history, {
+    active: options.active,
+    // Only what is left is asked: the target is the named build either way.
+    running: true,
+    named: choice.target,
+    builds: options.builds,
+  });
+  return {
+    marking: present([failed?.leaving, choice.leaving]),
+    target: choice.target,
+    stays: false,
+  };
+}
+
+/**
  * The mark for the build a deployment runs: its origin, with the commit and
  * build hash where a snapshot of that build has them.
  */

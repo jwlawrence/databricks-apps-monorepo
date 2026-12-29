@@ -12,6 +12,8 @@ import {
   chooseRollback,
   formatHistory,
   historyRows,
+  planNamed,
+  planRollback,
   traceOrigin,
 } from "../scripts/rollback.ts";
 import {
@@ -761,15 +763,67 @@ describe("rollback:app after a failed deploy, against the stand-in CLI", () => {
     expect(stdout).not.toContain("Marked");
   });
 
-  it("deploys the build named with --to, and marks the failed one", () => {
+  it("deploys the build named with --to, and marks the failed one and the one left", () => {
     const made = start(fixture());
     const { status, stdout, output } = rollBack("--to", A);
 
     expect(status).toBe(0);
     expect(deployed()).toEqual([snapshotFolder(A)]);
-    expect(marked()).toEqual([F]);
+    expect(marked()).toEqual([F, D]);
+    expect(stdout).toContain(`Marked the build of deployment ${F} bad.`);
+    expect(stdout).toContain(`Marked the build of deployment ${D} bad.`);
     expect(stdout).toContain(`${APP} now runs the build of deployment ${A},`);
     expectSafe(output, made.home);
+  });
+
+  it("marks nothing with --to and --no-mark", () => {
+    start(fixture());
+    expect(rollBack("--to", A, "--no-mark").status).toBe(0);
+    expect(deployed()).toEqual([snapshotFolder(A)]);
+    expect(marks()).toBeUndefined();
+  });
+
+  /** The fixture with the active build, D, marked bad already. */
+  const activeMarked = (over: Fixture["apps"][string] = {}): Fixture => {
+    const state = fixture(over);
+    return {
+      ...state,
+      files: {
+        ...state.files,
+        [marksFile]: JSON.stringify({
+          version: 1,
+          marks: [{ originId: D, markedAt: at(5) }],
+        }),
+      },
+    };
+  };
+
+  it("leaves an active build that is marked bad, for the build before it", () => {
+    const made = start(activeMarked());
+    const { status, stdout, output } = rollBack();
+
+    expect(status).toBe(0);
+    expect(deployed()).toEqual([snapshotFolder(A)]);
+    expect(marked()).toEqual([F, D]);
+    expect(stdout).toContain(`${APP} now runs the build of deployment ${A},`);
+    expectSafe(output, made.home);
+  });
+
+  it("changes nothing when the active build is bad and no other is left", () => {
+    start(
+      activeMarked({
+        deployments: [
+          deployment(APP, D, at(2)),
+          deployment(APP, F, at(3), { state: "FAILED" }),
+        ],
+      }),
+    );
+    const { status, stderr } = rollBack();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain("has no build to roll back to");
+    expect(changes()).toEqual([]);
+    expect(marked()).toEqual([D]);
   });
 
   it.each([
@@ -1369,6 +1423,126 @@ describe("a rollback after a deploy that failed", () => {
   it("leaves nothing of the build that is named", () => {
     const ofF = deployment(APP, "m", at(2), { copies: "f" });
     expect(choose([a, ofF, b, f], { named: "m" })).toEqual([undefined, "m"]);
+  });
+});
+
+describe("what a rollback marks and deploys", () => {
+  const a = deployment(APP, "a", at(1));
+  const b = deployment(APP, "b", at(2));
+  const c = deployment(APP, "c", at(3));
+  const f = deployment(APP, "f", at(4), { state: "FAILED" });
+  const builds = new Map();
+  const bad = (id: string) => [{ originId: id, markedAt: at(9) }];
+  const ids = (plan: {
+    marking: { deployment_id: string }[];
+    target?: { deployment_id: string };
+  }) => [
+    plan.marking.map((each) => each.deployment_id),
+    plan.target?.deployment_id,
+  ];
+
+  it.each([
+    [
+      "the active build, for the one before",
+      [a, b, c],
+      [],
+      true,
+      [["c"], "b"],
+      false,
+    ],
+    [
+      "the failed build, and stays",
+      [a, b, c, f],
+      [],
+      true,
+      [["f"], undefined],
+      true,
+    ],
+    [
+      "the failed build, and deploys the active one again",
+      [a, b, c, f],
+      [],
+      false,
+      [["f"], "c"],
+      true,
+    ],
+    [
+      "both, where the active build is bad",
+      [a, b, c, f],
+      bad("c"),
+      true,
+      [["f", "c"], "b"],
+      false,
+    ],
+    [
+      "both, though the app is not running",
+      [a, b, c, f],
+      bad("c"),
+      false,
+      [["f", "c"], "b"],
+      false,
+    ],
+    [
+      "both, with nowhere to go",
+      [c, f],
+      bad("c"),
+      true,
+      [["f", "c"], undefined],
+      false,
+    ],
+  ] as const)("marks %s", (_, history, marks, running, chosen, stays) => {
+    const plan = planRollback([...history], {
+      active: c,
+      running,
+      marks: [...marks],
+      builds,
+    });
+    expect(ids(plan)).toEqual(chosen);
+    expect(plan.stays).toBe(stays);
+  });
+
+  it("marks the active build with --to", () => {
+    const plan = planNamed([a, b, c], "a", {
+      active: c,
+      marks: [],
+      builds,
+      force: false,
+    });
+    expect("refusal" in plan ? plan : ids(plan)).toEqual([["c"], "a"]);
+  });
+
+  it("marks the failed build and the active one with --to", () => {
+    const plan = planNamed([a, b, c, f], "a", {
+      active: c,
+      marks: [],
+      builds,
+      force: false,
+    });
+    expect("refusal" in plan ? plan : ids(plan)).toEqual([["f", "c"], "a"]);
+  });
+
+  it("marks only the active build where the named one is the failed build", () => {
+    const hashes = new Map(
+      ["a", "f"].map((id) => [id, { ...parsed, buildHash: "same" }]),
+    );
+    const plan = planNamed([a, b, c, f], "a", {
+      active: c,
+      marks: [],
+      builds: hashes,
+      force: false,
+    });
+    expect("refusal" in plan ? plan : ids(plan)).toEqual([["c"], "a"]);
+  });
+
+  it("passes a refusal on", () => {
+    expect(
+      planNamed([a, b, c, f], "f", {
+        active: c,
+        marks: [],
+        builds,
+        force: false,
+      }),
+    ).toEqual({ refusal: "unsucceeded" });
   });
 });
 

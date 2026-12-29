@@ -7,8 +7,9 @@
  * it prints the app's deployment history, with the builds marked bad, and
  * changes nothing.
  *
- * After a deploy that failed, the build left is the failed one. Without `--to`,
- * the active build is deployed again only if the app is not running it.
+ * After a deploy that failed, the failed build is left too. Without `--to`, the
+ * app then keeps its active build, deployed again only if the app is not
+ * running it, unless that build is marked bad: then it goes back as usual.
  *
  * It signs in as the Databricks CLI does, with `--profile <profile>` or
  * DATABRICKS_CONFIG_PROFILE. What it prints is meant to be safe to paste into
@@ -21,13 +22,12 @@ import { readHistory } from "./history.ts";
 import { withMark } from "./marks.ts";
 import { readMarks, writeMarks } from "./marks-store.ts";
 import {
-  afterFailedDeploy,
-  chooseNamed,
-  chooseRollback,
   formatHistory,
   historyRows,
   markFor,
   originOf,
+  planNamed,
+  planRollback,
   type Refusal,
 } from "./rollback.ts";
 
@@ -65,39 +65,28 @@ const refusals: Record<Refusal, (id: string) => string> = {
 };
 
 /**
- * What to leave and what to go to, if anywhere. Where there is no build to go
+ * What to mark and what to go to, if anywhere. Where there is no build to go
  * to but there should be, it exits.
  */
 function choose() {
   const id = values.to;
   if (id === undefined) {
-    const failed = afterFailedDeploy(deployments, { active, running, builds });
-    if (failed) return failed;
-    const { leaving, target } = chooseRollback(deployments, {
-      active,
-      marks,
-      builds,
-    });
-    if (target) return { leaving, target };
+    const plan = planRollback(deployments, { active, running, marks, builds });
+    if (plan.target || plan.stays) return plan;
     return fail(
       `${name} has no build to roll back to: there is no other build that succeeded, is in the history and is not marked bad. Nothing was changed. Check out a good commit and run \`pnpm run deploy:app ${name}\`. \`pnpm run rollback:app ${name} --list\` shows the history.`,
     );
   }
-  const choice = chooseNamed(deployments, id, {
+  const plan = planNamed(deployments, id, {
     active,
     marks,
     builds,
     force: values.force === true,
   });
-  if (choice.refusal === undefined) {
-    // A failed newest deployment is still what is left.
-    const named = choice.target;
-    const after = { active, running, named, builds };
-    return afterFailedDeploy(deployments, after) ?? choice;
-  }
+  if (plan.refusal === undefined) return plan;
   // Not through `fail`, which would take the id out.
   console.error(
-    `${refusals[choice.refusal](shownId(id))} Nothing was changed. \`pnpm run rollback:app ${name} --list\` shows the history.`,
+    `${refusals[plan.refusal](shownId(id))} Nothing was changed. \`pnpm run rollback:app ${name} --list\` shows the history.`,
   );
   process.exit(1);
 }
@@ -109,7 +98,7 @@ if (values.list) {
       : formatHistory(rows),
   );
 } else {
-  const { leaving, target } = choose();
+  const { marking, target } = choose();
   const snapshot = target?.deployment_artifacts?.source_code_path;
   if (target && !snapshot) {
     // Only the active build, to be deployed again, can be without one.
@@ -118,19 +107,19 @@ if (values.list) {
     );
   }
 
-  // Marked before the deploy, so that the mark stays if the deploy fails.
-  if (leaving && !values["no-mark"]) {
-    const mark = markFor(
-      leaving,
-      deployments,
-      builds,
-      new Date().toISOString(),
+  // Marked before the deploy, so that the marks stay if the deploy fails.
+  if (marking.length > 0 && !values["no-mark"]) {
+    const markedAt = new Date().toISOString();
+    const made = marking.map((each) =>
+      markFor(each, deployments, builds, markedAt),
     );
-    writeMarks(name, withMark(marks, mark));
-    // Not through `clean`, which would take the id out.
-    console.log(
-      `Marked the build of deployment ${shownId(mark.originId)} bad.`,
-    );
+    writeMarks(name, made.reduce(withMark, marks));
+    for (const mark of made) {
+      // Not through `clean`, which would take the id out.
+      console.log(
+        `Marked the build of deployment ${shownId(mark.originId)} bad.`,
+      );
+    }
   }
 
   if (target && snapshot) {
