@@ -356,7 +356,7 @@ or app URL.
 
 | Flag        | What it changes                                                                                                                                                                                      |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--list`    | Prints the history and changes nothing, whatever else is given.                                                                                                                                      |
+| `--list`    | Prints the history and changes nothing. It wins over `--to` and `--no-mark`.                                                                                                                         |
 | `--to <id>` | Goes to the build of that deployment, older or newer than the active one. Refused if the id is not in the history, did not succeed, has no snapshot, is the build already running, or is marked bad. |
 | `--force`   | With `--to` only: allows a build that is marked bad. The mark stays.                                                                                                                                 |
 | `--no-mark` | Marks nothing.                                                                                                                                                                                       |
@@ -391,7 +391,8 @@ active deployment, the failed build is the one being left:
   and the active one are both marked, and the app goes to the build an ordinary
   rollback would pick.
 - With `--to`, the failed build and the active build are both marked, and the
-  named build is deployed.
+  named build is deployed. If the named build is the same build as the failed
+  one, only the active build is marked.
 
 A rollback deployment that failed is not such a build: it is ignored, and the
 next rollback behaves as if it had not been tried.

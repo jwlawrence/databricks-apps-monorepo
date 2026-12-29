@@ -102,7 +102,7 @@ sequenceDiagram
   participant B as build:app
   participant W as Workspace files
   participant A as Databricks App
-  O->>D: deploy:app <name>
+  O->>D: deploy:app for one app
   D->>B: build the app
   B-->>D: deployable app folder with build info
   D->>W: read the app's marks
@@ -125,7 +125,7 @@ sequenceDiagram
   participant R as rollback:app
   participant A as Databricks App
   participant W as Workspace files
-  O->>R: rollback:app <name>
+  O->>R: rollback:app for one app
   R->>A: read the app and its deployment history
   R->>W: read build info from each snapshot folder
   R->>W: read the app's marks
@@ -153,7 +153,7 @@ sequenceDiagram
   participant M as mark:app
   participant A as Databricks App
   participant W as Workspace files
-  O->>M: mark:app <name> --bad or --good
+  O->>M: mark:app for one app, --bad or --good
   M->>A: read the app and its deployment history
   M->>W: read build info and the marks
   M->>M: trace the deployment to its origin
