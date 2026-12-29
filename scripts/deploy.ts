@@ -1,5 +1,9 @@
 /** The decisions behind `deploy-app.ts` that need no workspace. */
 
+/** The workspace folder that holds `folder`. */
+export const parentOf = (folder: string) =>
+  folder.slice(0, folder.lastIndexOf("/"));
+
 /**
  * The folder one app is uploaded to. It is deleted before each upload, so both
  * parts are checked to be a single, ordinary path segment.

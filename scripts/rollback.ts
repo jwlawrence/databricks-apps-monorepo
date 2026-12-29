@@ -4,6 +4,7 @@
  * to and how an app's history is printed.
  */
 import type { BuildInfo } from "./build-info.ts";
+import { parentOf } from "./deploy.ts";
 import { marksAgainst } from "./deploy-guard.ts";
 import type { Mark } from "./marks.ts";
 
@@ -17,8 +18,6 @@ export interface Deployment {
   deployment_artifacts?: { source_code_path?: string };
   status?: { state?: string };
 }
-
-const parentOf = (folder: string) => folder.slice(0, folder.lastIndexOf("/"));
 
 /**
  * The deployment id whose snapshot folder `deployment` was deployed from, if

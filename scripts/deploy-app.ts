@@ -20,6 +20,7 @@ import {
   failSafely,
   isMissing,
   must,
+  readJson,
   repo,
 } from "./cli.ts";
 import { type AppInfo, workspaceAppPath } from "./deploy.ts";
@@ -74,9 +75,9 @@ if (removal.status !== 0 && !isMissing(removal.stderr)) {
 must(["workspace", "import-dir", folder, target, "--overwrite"]);
 console.log("Uploaded to the app's own folder under your workspace user.");
 
-const listed: (AppInfo & { name: string })[] = JSON.parse(
-  must(["apps", "list", "-o", "json"]) || "[]",
-);
+const listed = readJson(["apps", "list", "-o", "json"], "[]") as (AppInfo & {
+  name: string;
+})[];
 const existing = listed.find((app) => app.name === name);
 if (!existing) {
   step(`Creating the app ${name} (this starts its compute)`);

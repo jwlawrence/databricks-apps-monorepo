@@ -1,6 +1,6 @@
 /** Reads an app's deployment history from the workspace. It changes nothing. */
 import { BUILD_INFO_FILE, type BuildInfo } from "./build-info.ts";
-import { databricks, fail, isMissing, readJson } from "./cli.ts";
+import { readJson, readWorkspaceFile } from "./cli.ts";
 import type { AppInfo } from "./deploy.ts";
 import { type Deployment, parseBuildInfo } from "./rollback.ts";
 
@@ -12,17 +12,8 @@ import { type Deployment, parseBuildInfo } from "./rollback.ts";
 export function readBuildInfo(deployment: Deployment): BuildInfo | undefined {
   const snapshot = deployment.deployment_artifacts?.source_code_path;
   if (!snapshot) return undefined;
-  // `-o text`, or a setting for JSON output would wrap the file's contents.
-  const result = databricks([
-    "workspace",
-    "export",
-    `${snapshot}/${BUILD_INFO_FILE}`,
-    "-o",
-    "text",
-  ]);
-  if (result.status === 0) return parseBuildInfo(result.stdout);
-  if (isMissing(result.stderr)) return undefined;
-  return fail(`\`databricks workspace export\` failed.\n${result.stderr}`);
+  const text = readWorkspaceFile(`${snapshot}/${BUILD_INFO_FILE}`);
+  return text === undefined ? undefined : parseBuildInfo(text);
 }
 
 /**
