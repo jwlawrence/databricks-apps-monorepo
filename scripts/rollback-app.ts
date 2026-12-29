@@ -7,15 +7,20 @@
  * it prints the app's deployment history, with the builds marked bad, and
  * changes nothing.
  *
+ * After a deploy that failed, without `--to`, the build left is the failed one,
+ * and the active build is deployed again only if the app is not running it.
+ *
  * It signs in as the Databricks CLI does, with `--profile <profile>` or
  * DATABRICKS_CONFIG_PROFILE. What it prints is meant to be safe to paste into
  * the repo: no profile, host, user or app URL.
  */
 import { deployArgs, fail, failSafely } from "./cli.ts";
+import { deploymentReport } from "./deploy.ts";
 import { readHistory } from "./history.ts";
 import { withMark } from "./marks.ts";
 import { readMarks, writeMarks } from "./marks-store.ts";
 import {
+  afterFailedDeploy,
   chooseNamed,
   chooseRollback,
   type Deployment,
@@ -24,6 +29,7 @@ import {
   markFor,
   type Refusal,
   shownId,
+  traceOrigin,
 } from "./rollback.ts";
 import { deploySnapshot } from "./snapshot-deploy.ts";
 
@@ -44,6 +50,8 @@ const { app, deployments, activeId, builds } = readHistory(name);
 const marks = readMarks(name);
 const rows = historyRows(deployments, { activeId, builds, marks });
 const active = app.active_deployment as Deployment | undefined;
+// Running as the success rule has it.
+const { running } = deploymentReport(app, activeId);
 
 /** Why `--to <id>` is refused. */
 const refusals: Record<Refusal, (id: string) => string> = {
@@ -58,10 +66,15 @@ const refusals: Record<Refusal, (id: string) => string> = {
     `The build of deployment ${id} is marked bad. Add --force to deploy it anyway.`,
 };
 
-/** What to leave and what to go to. Where there is no going, it exits. */
+/**
+ * What to leave and what to go to, if anywhere. Where there is no build to go
+ * to but there should be, it exits.
+ */
 function choose() {
   const id = values.to;
   if (id === undefined) {
+    const failed = afterFailedDeploy(deployments, { active, running });
+    if (failed) return failed;
     const { leaving, target } = chooseRollback(deployments, { active, marks });
     if (target) return { leaving, target };
     return fail(
@@ -73,7 +86,11 @@ function choose() {
     marks,
     force: values.force === true,
   });
-  if (choice.refusal === undefined) return choice;
+  if (choice.refusal === undefined) {
+    // A failed newest deployment is still what is left.
+    const named = choice.target;
+    return afterFailedDeploy(deployments, { active, running, named }) ?? choice;
+  }
   // Not through `fail`, which would take the id out.
   console.error(
     `${refusals[choice.refusal](shownId(id))} Nothing was changed. \`pnpm run rollback:app ${name} --list\` shows the history.`,
@@ -89,8 +106,13 @@ if (values.list) {
   );
 } else {
   const { leaving, target } = choose();
-  // Both choices offer only a deployment that has one.
-  const snapshot = target.deployment_artifacts?.source_code_path as string;
+  const snapshot = target?.deployment_artifacts?.source_code_path;
+  if (target && !snapshot) {
+    // Only the active build, to be deployed again, can be without one.
+    fail(
+      `The active deployment of ${name} has no snapshot to deploy. Nothing was changed. Check out a good commit and run \`pnpm run deploy:app ${name}\`.`,
+    );
+  }
 
   // Marked before the deploy, so that the mark stays if the deploy fails.
   if (leaving && !values["no-mark"]) {
@@ -107,13 +129,20 @@ if (values.list) {
     );
   }
 
-  await deploySnapshot(name, app, snapshot);
+  if (target && snapshot) {
+    await deploySnapshot(name, app, snapshot);
 
-  // The row of the target, where every field is safe to print.
-  const row = rows.find((each) => each.id === shownId(target.deployment_id));
-  console.log(
-    `\n${name} now runs the build of deployment ${row?.rollbackOf ?? row?.id}, ${row?.commit ? `commit ${row.commit}` : "commit unknown"}.`,
-  );
+    // The row of the target, where every field is safe to print.
+    const row = rows.find((each) => each.id === shownId(target.deployment_id));
+    const build = shownId(traceOrigin(target, deployments).originId);
+    console.log(
+      `\n${name} now runs the build of deployment ${build}, ${row?.commit ? `commit ${row.commit}` : "commit unknown"}.`,
+    );
+  } else {
+    console.log(
+      `The newest deployment failed. ${name} is still running the build of deployment ${shownId(traceOrigin(active as Deployment, deployments).originId)}. Nothing was deployed.`,
+    );
+  }
   console.log(
     "Warning: `main` is unchanged, and `deploy:app` builds from your checkout. Fix or revert the bad change in a pull request.",
   );
