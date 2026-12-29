@@ -360,25 +360,33 @@ describe("build-info.json and the git checkout", () => {
     }
   });
 
-  it("records the commit and a dirty flag, neither of which changes the hash", () => {
-    const { buildHash } = build();
-    // Without this the build's own output would make the tree dirty.
-    write(".gitignore", "build/\ndist/\n");
-    git(root, "init", "--quiet");
-    git(root, "add", "-A");
-    git(root, "commit", "--quiet", "-m", "first");
-    const first = git(root, "rev-parse", "HEAD");
-    expect(build()).toMatchObject({ commit: first, dirty: false, buildHash });
+  it(
+    "records the commit and a dirty flag, neither of which changes the hash",
+    () => {
+      const { buildHash } = build();
+      // Without this the build's own output would make the tree dirty.
+      write(".gitignore", "build/\ndist/\n");
+      git(root, "init", "--quiet");
+      git(root, "add", "-A");
+      git(root, "commit", "--quiet", "-m", "first");
+      const first = git(root, "rev-parse", "HEAD");
+      expect(build()).toMatchObject({ commit: first, dirty: false, buildHash });
 
-    write("untracked.txt", "x\n");
-    expect(build()).toMatchObject({ commit: first, dirty: true, buildHash });
+      write("untracked.txt", "x\n");
+      expect(build()).toMatchObject({ commit: first, dirty: true, buildHash });
 
-    git(root, "add", "-A");
-    git(root, "commit", "--quiet", "-m", "second");
-    const second = git(root, "rev-parse", "HEAD");
-    expect(second).not.toBe(first);
-    expect(build()).toMatchObject({ commit: second, dirty: false, buildHash });
-  });
+      git(root, "add", "-A");
+      git(root, "commit", "--quiet", "-m", "second");
+      const second = git(root, "rev-parse", "HEAD");
+      expect(second).not.toBe(first);
+      expect(build()).toMatchObject({
+        commit: second,
+        dirty: false,
+        buildHash,
+      });
+    },
+    MINUTE,
+  );
 });
 
 // Builds both apps itself, so it does not depend on the folders left above. It
