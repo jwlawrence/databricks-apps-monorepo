@@ -15,24 +15,26 @@ import {
   traceOrigin,
 } from "../scripts/rollback.ts";
 import {
+  A,
   appFolder,
   appUrl,
+  B,
+  C,
   deployment,
   type Fixture,
-  SERVICE_PRINCIPAL,
+  marksPath,
+  PROFILE,
+  said,
   snapshotFolder,
   standIn,
   USER,
 } from "./stand-in/harness.ts";
-import { expectSafe, PROFILE, rowsOf } from "./stand-in/output.ts";
+import { expectSafe, rowsOf } from "./stand-in/output.ts";
 
 const APP = "sample-app";
 
 // Made-up ids in the shapes an id might have. Redaction would take out the
 // last two, so the history must not put ids through it.
-const A = "01f0aaaa0000000000000000000000a1";
-const B = "00000000-aaaa-bbbb-cccc-0000000000b2";
-const C = "123456789012345678";
 const D = "01f0aaaa0000000000000000000000d4";
 
 const at = (day: number) => `2026-01-0${day}T10:00:00Z`;
@@ -115,13 +117,7 @@ describe("rollback:app --list against the stand-in CLI", () => {
       exported(C),
       exported(D),
       ["current-user", "me", "-o", "json"],
-      [
-        "workspace",
-        "export",
-        `/Workspace/Users/${USER}/databricks-apps-monorepo/${APP}.marks.json`,
-        "-o",
-        "text",
-      ],
+      ["workspace", "export", marksPath(APP), "-o", "text"],
     ]);
   });
 
@@ -167,7 +163,6 @@ describe("rollback:app --list against the stand-in CLI", () => {
     expect(status).toBe(0);
   });
 
-  const said = `${USER} at ${appUrl(APP)}, ${SERVICE_PRINCIPAL}, profile ${PROFILE}\n`;
   it.each(["apps get", "apps list-deployments", "workspace export"])(
     "fails, without naming the workspace, when %s fails",
     (command) => {
@@ -216,7 +211,7 @@ describe("rollback:app --list against the stand-in CLI", () => {
 
 describe("rollback:app against the stand-in CLI", () => {
   const OTHER = "other-app";
-  const marksFile = `/Workspace/Users/${USER}/databricks-apps-monorepo/${APP}.marks.json`;
+  const marksFile = marksPath(APP);
 
   let project: ReturnType<typeof standIn> | undefined;
   afterEach(() => project?.cleanup());
@@ -594,8 +589,6 @@ describe("rollback:app against the stand-in CLI", () => {
     expect(marked()).toBeUndefined();
   });
 
-  const said = `${USER} at ${appUrl(APP)}, ${SERVICE_PRINCIPAL}, profile ${PROFILE}\n`;
-
   it("keeps the mark, and prints the logs, when the deploy fails", () => {
     const made = start(
       fixture({ deployError: said, logs: `crashed: ${said}` }),
@@ -646,7 +639,7 @@ describe("rollback:app against the stand-in CLI", () => {
 });
 
 describe("rollback:app after a failed deploy, against the stand-in CLI", () => {
-  const marksFile = `/Workspace/Users/${USER}/databricks-apps-monorepo/${APP}.marks.json`;
+  const marksFile = marksPath(APP);
   // An id that redaction would take out, for the build that failed.
   const F = B;
   const FAILED_COMMIT = "fedcba9876543210fedcba9876543210fedcba98";
@@ -879,8 +872,6 @@ describe("rollback:app after a failed deploy, against the stand-in CLI", () => {
     expect(deployed()).toEqual([snapshotFolder(A)]);
     expect(marked()).toEqual([D]);
   });
-
-  const said = `${USER} at ${appUrl(APP)}, ${SERVICE_PRINCIPAL}, profile ${PROFILE}\n`;
 
   it("keeps the mark, and names nothing, when the redeploy fails", () => {
     const made = start(

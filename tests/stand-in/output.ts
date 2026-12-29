@@ -1,9 +1,6 @@
 /** What the tests of the history commands read out of what a command printed. */
 import { expect } from "vitest";
-import { SERVICE_PRINCIPAL, USER } from "./fixture.ts";
-
-/** The profile the tests pass, which no command may print. */
-export const PROFILE = "orchard-profile";
+import { PROFILE, SERVICE_PRINCIPAL, USER } from "./fixture.ts";
 
 /**
  * The lines of a printed table as cells, cut where the headings start, so that
