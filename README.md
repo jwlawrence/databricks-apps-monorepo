@@ -389,7 +389,8 @@ active deployment, the failed build is the one being left:
   snapshot again if the app is not.
 - If the active build is itself marked bad, it is not kept: the failed build
   and the active one are both marked, and the app goes to the build an ordinary
-  rollback would pick.
+  rollback would pick. If that build is the same build as the failed one, only
+  the active build is marked.
 - With `--to`, the failed build and the active build are both marked, and the
   named build is deployed. If the named build is the same build as the failed
   one, only the active build is marked.

@@ -1501,6 +1501,20 @@ describe("what a rollback marks and deploys", () => {
     expect(plan.stays).toBe(stays);
   });
 
+  it("marks only the active build where the build gone to is the failed one", () => {
+    const hashes = new Map(
+      ["b", "f"].map((id) => [id, { ...parsed, buildHash: "same" }]),
+    );
+    const plan = planRollback([a, b, c, f], {
+      active: c,
+      running: true,
+      marks: bad("c"),
+      builds: hashes,
+    });
+    expect(ids(plan)).toEqual([["c"], "b"]);
+    expect(plan.stays).toBe(false);
+  });
+
   it("marks the active build with --to", () => {
     const plan = planNamed([a, b, c], "a", {
       active: c,

@@ -292,7 +292,8 @@ const present = (deployments: (Deployment | undefined)[]) =>
  * What a rollback without `--to` does. After a deploy that failed the app keeps
  * its active build, as `afterFailedDeploy` has it, unless that build is bad:
  * then the failed build and the active one are both left, for the build an
- * ordinary rollback goes to.
+ * ordinary rollback goes to. The failed build is not marked where it is that
+ * build.
  */
 export function planRollback(
   history: Deployment[],
@@ -322,7 +323,15 @@ export function planRollback(
     marks,
     builds,
   });
-  return { marking: present([failed?.leaving, leaving]), target, stays: false };
+  // Marking the failed build would mark the build gone to, where they are the
+  // same build.
+  const failedBuild =
+    failed?.leaving &&
+    target &&
+    sameBuild(failed.leaving, target, history, builds)
+      ? undefined
+      : failed?.leaving;
+  return { marking: present([failedBuild, leaving]), target, stays: false };
 }
 
 /**
