@@ -4,6 +4,7 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  chooseNamed,
   chooseRollback,
   formatHistory,
   historyRows,
@@ -188,14 +189,14 @@ describe("rollback:app --list against the stand-in CLI", () => {
     [["no-such-app"]],
     [["no-such-app", "--list"]],
     [[APP, "--no-such"]],
-    [[APP, "--to", "x"]],
+    [[APP, "--to"]],
     [[APP, "--force"]],
     [[APP, "another"]],
   ])("prints usage for %j and calls nothing", (args: string[]) => {
     const { project, status, output } = run(app(), ...args);
     expect(status).toBe(1);
     expect(output).toContain(
-      "Usage: pnpm run rollback:app <name> [--no-mark] [--list] [--profile <profile>]",
+      "Usage: pnpm run rollback:app <name> [--to <deployment-id>] [--no-mark] [--list] [--force] [--profile <profile>]",
     );
     expect(project.calls()).toEqual([]);
     expectSafe(output, project.home);
@@ -373,6 +374,123 @@ describe("rollback:app against the stand-in CLI", () => {
     expect(output).toContain("cannot be read");
     expect(changes()).toEqual([]);
     expectSafe(output, made.home);
+  });
+
+  it("deploys an older build that is named with --to", () => {
+    const made = start(fixture());
+    const { status, stdout, output } = rollBack("--to", A);
+
+    expect(status).toBe(0);
+    expect(deployed()).toEqual([snapshotFolder(A)]);
+    expect(marked()).toEqual([C]);
+    expect(stdout).toContain(`${APP} now runs the build of deployment ${A},`);
+    expectSafe(output, made.home);
+  });
+
+  it("deploys a build made after the active one", () => {
+    // B was deployed again, so C is newer than the build that is running.
+    start(
+      fixture({
+        activeDeploymentId: D,
+        deployments: [
+          deployment(APP, B, at(2)),
+          deployment(APP, C, at(3)),
+          deployment(APP, D, at(4), { copies: B }),
+        ],
+      }),
+    );
+    expect(rollBack("--to", C).status).toBe(0);
+    expect(deployed()).toEqual([snapshotFolder(C)]);
+    expect(marked()).toEqual([B]);
+  });
+
+  it("goes to the origin's build by a rollback deployment's id", () => {
+    start(
+      fixture({
+        deployments: [
+          deployment(APP, A, at(1)),
+          deployment(APP, B, at(2), { copies: A }),
+          deployment(APP, C, at(3)),
+        ],
+      }),
+    );
+    const { status, stdout } = rollBack("--to", B);
+
+    expect(status).toBe(0);
+    // Its own snapshot, which is a copy of A's.
+    expect(deployed()).toEqual([snapshotFolder(B)]);
+    expect(stdout).toContain(`${APP} now runs the build of deployment ${A},`);
+  });
+
+  /** C is active, A is older and marked bad, and B failed. */
+  const withBadAndFailed = () =>
+    fixture(
+      {
+        computeState: "STOPPED",
+        deployments: [
+          deployment(APP, A, at(1)),
+          deployment(APP, B, at(2), { state: "FAILED" }),
+          deployment(APP, C, at(3)),
+        ],
+      },
+      {
+        files: {
+          [marksFile]: JSON.stringify({
+            version: 1,
+            marks: [{ originId: A, markedAt: at(1) }],
+          }),
+        },
+      },
+    );
+
+  const bad = `The build of deployment ${A} is marked bad. Add --force`;
+  // B and C are ids that redaction would take out.
+  const failed = `Deployment ${B} did not succeed`;
+  const running = `already has the build of deployment ${C}.`;
+  const unknown = "That id is not in the history";
+  it.each([
+    ["a bad build", [A], bad],
+    ["a failed deployment", [B], failed],
+    ["a failed deployment, forced", [B, "--force"], failed],
+    ["the active deployment", [C], running],
+    ["the active deployment, forced", [C, "--force"], running],
+    // What was typed is not repeated: it could be anything.
+    ["an id that is not in the history", [PROFILE, "--force"], unknown],
+  ])("refuses %s and changes nothing", (_, args, message) => {
+    const made = start(withBadAndFailed());
+    const before = rollBack("--list").stdout;
+    const marksBefore = made.state().files?.[marksFile];
+    const { status, stderr, output } = rollBack("--to", ...args);
+
+    expect(status).toBe(1);
+    expect(stderr).toContain(message);
+    expect(stderr).toContain("Nothing was changed.");
+    expect(changes()).toEqual([]);
+    expect(made.state().files?.[marksFile]).toBe(marksBefore);
+    expect(rollBack("--list").stdout).toBe(before);
+    expectSafe(output, made.home);
+  });
+
+  it("deploys a bad build with --force, and leaves its mark", () => {
+    const made = start(withBadAndFailed());
+    const { status, output } = rollBack("--to", A, "--force");
+
+    expect(status).toBe(0);
+    expect(changes()).toEqual([
+      "workspace import",
+      "apps start",
+      "apps deploy",
+    ]);
+    expect(deployed()).toEqual([snapshotFolder(A)]);
+    expect(marked()).toEqual([A, C]);
+    expectSafe(output, made.home);
+  });
+
+  it("marks nothing with --to and --no-mark", () => {
+    start(fixture());
+    expect(rollBack("--to", A, "--no-mark").status).toBe(0);
+    expect(deployed()).toEqual([snapshotFolder(A)]);
+    expect(marked()).toBeUndefined();
   });
 
   const said = `${USER} at ${appUrl(APP)}, ${SERVICE_PRINCIPAL}, profile ${PROFILE}\n`;
@@ -672,5 +790,81 @@ describe("the build a rollback goes to", () => {
       marks: [],
     });
     expect([leaving, target?.deployment_id]).toEqual([undefined, "b"]);
+  });
+});
+
+describe("the build a --to rollback goes to", () => {
+  const a = deployment(APP, "a", at(1));
+  const b = deployment(APP, "b", at(2));
+  const c = deployment(APP, "c", at(3));
+  const choose = (
+    history: ReturnType<typeof deployment>[],
+    id: string,
+    {
+      active,
+      marked = [],
+      force = false,
+    }: { active?: string; marked?: string[]; force?: boolean } = {},
+  ) => {
+    const choice = chooseNamed(history, id, {
+      active: history.find((each) => each.deployment_id === active),
+      marks: marked.map((originId) => ({ originId, markedAt: at(9) })),
+      force,
+    });
+    return (
+      choice.refusal ?? [
+        choice.leaving?.deployment_id,
+        choice.target?.deployment_id,
+      ]
+    );
+  };
+
+  it.each([
+    ["an older one", "a", "c", ["c", "a"]],
+    ["a newer one than the active one", "c", "a", ["a", "c"]],
+  ])("is the one named: %s", (_, id, active, chosen) => {
+    expect(choose([a, b, c], id, { active })).toEqual(chosen);
+  });
+
+  const failed = deployment(APP, "f", at(4), { state: "FAILED" });
+  const running = deployment(APP, "i", at(5), { state: "IN_PROGRESS" });
+  const kept = { ...a, deployment_artifacts: {} as never };
+  it.each([
+    ["an id that is not in the history", "gone", [a, c], "unknown"],
+    ["a failed deployment", "f", [a, c, failed], "unsucceeded"],
+    ["one still in progress", "i", [a, c, running], "unsucceeded"],
+    ["one without a snapshot", "a", [kept, c], "no-snapshot"],
+  ])("refuses %s, forced or not", (_, id, history, refusal) => {
+    for (const force of [false, true]) {
+      expect(choose(history, id, { active: "c", force })).toBe(refusal);
+    }
+  });
+
+  const copyOfB = deployment(APP, "d", at(4), { copies: "b" });
+  const lost = deployment(APP, "e", at(5), { copies: "gone" });
+  const lostToo = deployment(APP, "g", at(6), { copies: "gone" });
+  it.each([
+    ["the active deployment", "c", "c", [a, c]],
+    ["what the active one copies", "b", "d", [b, c, copyOfB]],
+    ["a copy of the active build", "d", "b", [b, c, copyOfB]],
+    ["a copy whose original dropped out", "e", "g", [c, lost, lostToo]],
+  ])("refuses the build already running: %s", (_, id, active, history) => {
+    expect(choose(history, id, { active, force: true })).toBe("active");
+  });
+
+  it("is the one named where none is running", () => {
+    expect(choose([a, b], "a")).toEqual([undefined, "a"]);
+  });
+
+  it.each([
+    ["marked itself", "a", ["a"], [a, c]],
+    ["a copy of a marked build", "d", ["b"], [b, c, copyOfB]],
+    ["of a marked build that dropped out", "e", ["gone"], [c, lost]],
+  ])("refuses a bad build unless forced: %s", (_, id, marked, history) => {
+    expect(choose(history, id, { active: "c", marked })).toBe("bad");
+    expect(choose(history, id, { active: "c", marked, force: true })).toEqual([
+      "c",
+      id,
+    ]);
   });
 });
