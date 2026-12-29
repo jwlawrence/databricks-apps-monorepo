@@ -73,6 +73,14 @@ export function isBad(
 const made = ({ create_time = "" }: Deployment) => Date.parse(create_time) || 0;
 
 /**
+ * The deployment a rollback leaves: the active one as the history has it, or as
+ * `apps get` has it where the history no longer does.
+ */
+const leavingOf = (history: Deployment[], active: Deployment | undefined) =>
+  history.find((each) => each.deployment_id === active?.deployment_id) ??
+  active;
+
+/**
  * What a rollback leaves and what it goes to. `active` is the active
  * deployment as `apps get` has it, and `leaving` is that deployment as the
  * history has it, where it is still there.
@@ -85,9 +93,7 @@ export function chooseRollback(
   history: Deployment[],
   { active, marks }: { active: Deployment | undefined; marks: Mark[] },
 ): { leaving: Deployment | undefined; target: Deployment | undefined } {
-  const leaving =
-    history.find((each) => each.deployment_id === active?.deployment_id) ??
-    active;
+  const leaving = leavingOf(history, active);
   const passedOver = new Set(marks.map((mark) => mark.originId));
   if (leaving) passedOver.add(traceOrigin(leaving, history).originId);
 
@@ -110,6 +116,46 @@ export function chooseRollback(
   }
   const [newest] = [...candidates.values()].sort((a, b) => b.built - a.built);
   return { leaving, target: newest?.target };
+}
+
+/** Why a deployment named with `--to` is not deployed. */
+export type Refusal =
+  "unknown" | "unsucceeded" | "no-snapshot" | "active" | "bad";
+
+/**
+ * What a rollback to the deployment `id`, named with `--to`, leaves and goes
+ * to, or why it is refused. It may have been made before the active one or
+ * after it. `force` overrides no refusal but that of a bad build.
+ */
+export function chooseNamed(
+  history: Deployment[],
+  id: string,
+  {
+    active,
+    marks,
+    force,
+  }: { active: Deployment | undefined; marks: Mark[]; force: boolean },
+):
+  | { refusal: Refusal }
+  | {
+      refusal?: undefined;
+      leaving: Deployment | undefined;
+      target: Deployment;
+    } {
+  const leaving = leavingOf(history, active);
+  const target = history.find((each) => each.deployment_id === id);
+  if (!target) return { refusal: "unknown" };
+  if (target.status?.state !== "SUCCEEDED") return { refusal: "unsucceeded" };
+  if (!target.deployment_artifacts?.source_code_path) {
+    return { refusal: "no-snapshot" };
+  }
+  // By origin, so that leaving the build would not mark the one gone to.
+  const { originId } = traceOrigin(target, history);
+  if (leaving && traceOrigin(leaving, history).originId === originId) {
+    return { refusal: "active" };
+  }
+  if (!force && isBad(target, history, marks)) return { refusal: "bad" };
+  return { leaving, target };
 }
 
 /**
