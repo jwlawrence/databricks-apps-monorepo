@@ -377,7 +377,8 @@ ID            CREATED               COMMIT          BAD  STATE      ACTIVE  ROLL
 That is an illustration with made-up values, not recorded output. A commit is
 followed by `(dirty)` if the working tree differed from it, and a build from
 before `build-info.json` shows `commit unknown`; it can still be a target and be
-marked.
+marked. `BAD` shows `unknown` for a build whose `build-info.json` is damaged
+and that no mark names by its id; see the limits below.
 
 ### After a deploy that failed
 
@@ -451,11 +452,14 @@ read at all.
   restores the app's own code and the shared packages compiled into it;
   transitive dependencies may be newer than when the build first ran.
 - **One unreadable snapshot stops every rollback.** If a `build-info.json`
-  cannot be read for a reason other than not being there, or is damaged (not
-  JSON, a field missing, a build hash that is not 64 hex digits), the
-  commands stop, `--list` and `mark:app` included, since reading it as "no build
-  info" could hide a build that is marked bad. What is left is the manual
-  route: deploying a snapshot folder with the Databricks CLI.
+  is damaged (not JSON, a field missing, a build hash that is not 64 hex
+  digits), `rollback:app` and `mark:app` stop before they mark or deploy
+  anything, since reading it as "no build info" could hide a build that is
+  marked bad. `--list` still prints the history, with `unknown` under `BAD`
+  for that build, and `deploy:app` from a good commit still deploys. If the
+  file cannot be fetched for a reason other than not being there, every
+  command that reads the history stops, `--list` included. No command mends
+  a damaged file: that takes the Databricks CLI.
 - **A dead end.** If the newest deployment failed, the active build is marked
   bad and no other build is left, `rollback:app` exits with an error and
   changes nothing: the failed build is not marked and a stopped app is not

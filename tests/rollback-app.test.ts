@@ -373,10 +373,43 @@ describe("rollback:app against the stand-in CLI", () => {
     expectSafe(output, made.home);
   });
 
+  // B's build is marked bad by its hash, under an origin the history has
+  // lost. Read as "no build info", B would pass for a good build.
+  const withDamaged = (damaged: string) =>
+    fixture(
+      {},
+      {
+        files: {
+          ...buildInfo(C),
+          [`${snapshotFolder(B)}/build-info.json`]: damaged,
+          [marksFile]: JSON.stringify({
+            version: 1,
+            marks: [{ originId: D, buildHash: HASHES[B], markedAt: at(5) }],
+          }),
+        },
+      },
+    );
+
+  it("lists a build whose build info is damaged as unknown, not as good", () => {
+    const made = start(withDamaged('{"commit": "0123'));
+
+    const { status, stdout, output } = rollBack("--list");
+
+    expect(status).toBe(0);
+    const [headings, ...rows] = rowsOf(stdout);
+    const column = headings.indexOf("BAD");
+    expect(
+      Object.fromEntries(rows.map((row) => [row[0], row[column]])),
+    ).toMatchObject({ [B]: "unknown", [C]: "" });
+    expect(output).toContain(`build-info.json of deployment ${B}`);
+    expect(output).toContain("cannot be read");
+    expect(changes()).toEqual([]);
+    expectSafe(output, made.home);
+  });
+
   it.each([
     ["plain", [], '{"commit": "0123'],
     ["--to", ["--to", B], '{"commit": "0123'],
-    ["--list", ["--list"], '{"commit": "0123'],
     [
       "plain, with no hash",
       [],
@@ -390,23 +423,7 @@ describe("rollback:app against the stand-in CLI", () => {
   ])(
     "stops when a snapshot's build info is damaged (%s)",
     (_, args, damaged) => {
-      // B's build is marked bad by its hash, under an origin the history has
-      // lost. Read as "no build info", B would pass for a good build.
-      const made = start(
-        fixture(
-          {},
-          {
-            files: {
-              ...buildInfo(C),
-              [`${snapshotFolder(B)}/build-info.json`]: damaged,
-              [marksFile]: JSON.stringify({
-                version: 1,
-                marks: [{ originId: D, buildHash: HASHES[B], markedAt: at(5) }],
-              }),
-            },
-          },
-        ),
-      );
+      const made = start(withDamaged(damaged));
       const { status, output } = rollBack(...args);
       expect(status).toBe(1);
       expect(output).toContain(`build-info.json of deployment ${B}`);
@@ -1109,6 +1126,29 @@ describe("the history as it is printed", () => {
         active: false,
         rollbackOf: undefined,
       },
+    ]);
+  });
+
+  it("shows damaged build info as unknown, unless a mark settles it", () => {
+    const b = deployment(APP, "b", at(2), { copies: "a" });
+    const c = deployment(APP, "c", at(3));
+    const rows = (marks: { originId: string; markedAt: string }[]) =>
+      historyRows([a, b, c], {
+        builds: new Map(),
+        marks,
+        damaged: new Set(["a"]),
+      }).map(({ id, bad }) => [id, bad]);
+
+    // The copy of a damaged build is no better known than the build.
+    expect(rows([])).toEqual([
+      ["c", false],
+      ["b", "unknown"],
+      ["a", "unknown"],
+    ]);
+    expect(rows([{ originId: "a", markedAt: at(4) }])).toEqual([
+      ["c", false],
+      ["b", true],
+      ["a", true],
     ]);
   });
 

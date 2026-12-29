@@ -395,7 +395,8 @@ export interface HistoryRow {
   createdAt: string;
   /** Shortened, and marked if the working tree was dirty. */
   commit: string | undefined;
-  bad: boolean;
+  /** `unknown` where damaged build info leaves it untold. */
+  bad: boolean | "unknown";
   state: string;
   active: boolean;
   /** The origin, for a rollback deployment. */
@@ -409,10 +410,13 @@ export function historyRows(
     activeId,
     builds,
     marks,
+    damaged,
   }: {
     activeId?: string;
     builds: ReadonlyMap<string, BuildInfo>;
     marks: Mark[];
+    /** The ids of the deployments whose build info is damaged. */
+    damaged?: ReadonlySet<string>;
   },
 ): HistoryRow[] {
   return [...history]
@@ -428,7 +432,10 @@ export function historyRows(
           shaped(deployment.create_time, /^\d{4}-\d\d-\d\dT[\d:.+-]+Z?$/) ??
           "unknown",
         commit: commit && build?.dirty ? `${commit} (dirty)` : commit,
-        bad: isBad(deployment, history, marks, builds),
+        bad:
+          isBad(deployment, history, marks, builds) ||
+          ((damaged?.has(id) || damaged?.has(originId)) && "unknown") ||
+          false,
         state: shaped(deployment.status?.state, /^[A-Z_]+$/) ?? "UNKNOWN",
         active: id === activeId,
         rollbackOf: originId === id ? undefined : shownId(originId),
@@ -444,7 +451,7 @@ export function formatHistory(rows: HistoryRow[]): string {
       row.id,
       row.createdAt,
       row.commit ?? "commit unknown",
-      row.bad ? "bad" : "",
+      row.bad === true ? "bad" : row.bad || "",
       row.state,
       row.active ? "active" : "",
       row.rollbackOf ?? "",

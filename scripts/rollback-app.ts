@@ -18,7 +18,7 @@
 import { deployArgs, fail, failSafely } from "./cli.ts";
 import { activeOf, deploymentReport, shownId } from "./deploy.ts";
 import { deployFolder } from "./deploy-folder.ts";
-import { readHistory } from "./history.ts";
+import { readHistory, stopIfDamaged, warnOfDamaged } from "./history.ts";
 import { withMark } from "./marks.ts";
 import { readMarks, writeMarks } from "./marks-store.ts";
 import {
@@ -44,9 +44,9 @@ const { name, values, usageError } = deployArgs("rollback:app", {
 });
 if (values.force && values.to === undefined) usageError();
 
-const { app, deployments, activeId, builds } = readHistory(name);
+const { app, deployments, activeId, builds, damaged } = readHistory(name);
 const marks = readMarks(name);
-const rows = historyRows(deployments, { activeId, builds, marks });
+const rows = historyRows(deployments, { activeId, builds, marks, damaged });
 const active = activeOf(app);
 // Running as the success rule has it.
 const { running } = deploymentReport(app, activeId);
@@ -92,12 +92,14 @@ function choose() {
 }
 
 if (values.list) {
+  warnOfDamaged(damaged);
   console.log(
     deployments.length === 0
       ? `${name} has no deployments.`
       : formatHistory(rows),
   );
 } else {
+  stopIfDamaged(damaged, name);
   const { marking, target } = choose();
   const snapshot = target?.deployment_artifacts?.source_code_path;
   if (target && !snapshot) {

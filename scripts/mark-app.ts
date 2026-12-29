@@ -10,7 +10,7 @@
  */
 import { deployArgs, fail, failSafely } from "./cli.ts";
 import { activeOf, type Deployment, shownId } from "./deploy.ts";
-import { readHistory } from "./history.ts";
+import { readHistory, stopIfDamaged } from "./history.ts";
 import { withMark, withoutMark } from "./marks.ts";
 import { readMarks, writeMarks } from "./marks-store.ts";
 import {
@@ -30,6 +30,7 @@ const { name, values, extra, usageError } = deployArgs("mark:app", {
 if (Boolean(values.bad) === Boolean(values.good)) usageError();
 
 const { deployments, ...shown } = readHistory(name);
+stopIfDamaged(shown.damaged, name);
 // With no id, the active deployment, which may have dropped out of the history.
 const deployment =
   extra === undefined
