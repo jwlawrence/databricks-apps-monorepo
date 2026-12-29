@@ -19,6 +19,14 @@ export interface BuildInfo {
   builtAt: string;
 }
 
+/**
+ * Whether `value` is a build hash as `buildHash` makes one. Anything else in a
+ * build info or a mark is damage: it would match no hash, and so hide a build
+ * that is marked bad.
+ */
+export const isBuildHash = (value: unknown): value is string =>
+  typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+
 /** The `build-info.json` of a snapshot, or nothing if it is not one. */
 export function parseBuildInfo(text: string): BuildInfo | undefined {
   let value: unknown;
@@ -31,7 +39,7 @@ export function parseBuildInfo(text: string): BuildInfo | undefined {
     {}) as Partial<BuildInfo>;
   return typeof commit === "string" &&
     typeof dirty === "boolean" &&
-    typeof buildHash === "string" &&
+    isBuildHash(buildHash) &&
     typeof builtAt === "string"
     ? { commit, dirty, buildHash, builtAt }
     : undefined;

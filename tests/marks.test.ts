@@ -67,6 +67,9 @@ describe("a marks file", () => {
     holding({ originId: "a" }),
     holding({ ...mark, commit: 1 }),
     holding({ ...mark, buildHash: null }),
+    holding({ ...mark, buildHash: "" }),
+    holding({ ...mark, buildHash: "abc123" }),
+    holding({ ...mark, buildHash: "G".repeat(64) }),
   ])("holding %j is refused", (text) => {
     expect(() => parseMarks(text)).toThrow(/^It (is not|does not)/);
   });

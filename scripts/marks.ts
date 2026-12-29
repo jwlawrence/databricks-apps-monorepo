@@ -3,6 +3,8 @@
  * says that an original build is bad. Nothing here needs a workspace.
  */
 
+import { isBuildHash } from "./build-info.ts";
+
 export interface Mark {
   /** The deployment id of the original build. */
   originId: string;
@@ -43,7 +45,7 @@ export function parseMarks(text: string | undefined): Mark[] {
     return isText(originId) &&
       isText(markedAt) &&
       isTextIfThere(commit) &&
-      isTextIfThere(buildHash)
+      (buildHash === undefined || isBuildHash(buildHash))
       ? { originId, commit, buildHash, markedAt }
       : wrongShape();
   });
