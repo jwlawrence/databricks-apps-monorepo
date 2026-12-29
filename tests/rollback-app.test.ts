@@ -711,6 +711,29 @@ describe("rollback:app after a failed deploy, against the stand-in CLI", () => {
     expectSafe(output, made.home);
   });
 
+  it("does not mark the build named with --to, though a copy of it failed", () => {
+    start(
+      fixture({
+        deployments: [
+          deployment(APP, A, at(1)),
+          deployment(APP, D, at(2)),
+          deployment(APP, F, at(3), { copies: A, state: "FAILED" }),
+        ],
+      }),
+    );
+    expect(rollBack("--to", A).status).toBe(0);
+    expect(deployed()).toEqual([snapshotFolder(A)]);
+    expect(marks()).toBeUndefined();
+  });
+
+  it("does the same again on a second run", () => {
+    start(fixture());
+    expect(rollBack().status).toBe(0);
+    expect(rollBack().status).toBe(0);
+    expect(marked()).toEqual([F]);
+    expect(deployed()).toEqual([]);
+  });
+
   it("goes back as usual when the failed deployment is the older one", () => {
     start(
       fixture({
@@ -1138,7 +1161,8 @@ describe("a rollback after a deploy that failed", () => {
       "the failed one is older than the active one",
       [a, deployment(APP, "f", at(1), { state: "FAILED" }), b],
     ],
-    ["it was made at the same time", [a, b, { ...f, create_time: at(2) }]],
+    // Listed first, so that sorting leaves it the newest.
+    ["it was made at the same time", [{ ...f, create_time: at(2) }, a, b]],
     [
       "a later deployment succeeded",
       [a, b, f, deployment(APP, "c", at(4), { copies: "a" })],
@@ -1162,6 +1186,13 @@ describe("a rollback after a deploy that failed", () => {
     expect(choice).toEqual({ leaving: f, target: b });
   });
 
+  it("is not the case where the absent active one is the newer", () => {
+    const later = deployment(APP, "c", at(4));
+    expect(
+      afterFailedDeploy([a, f], { active: later, running: true }),
+    ).toBeUndefined();
+  });
+
   const ofB = deployment(APP, "f", at(3), { copies: "b", state: "FAILED" });
   const ofA = deployment(APP, "f", at(3), { copies: "a", state: "FAILED" });
 
@@ -1176,6 +1207,9 @@ describe("a rollback after a deploy that failed", () => {
   // As the rule is written: the failed build is left, whatever it copied.
   it("leaves a failed redeploy of an older build", () => {
     expect(choose([a, b, ofA])).toEqual(["f", undefined]);
-    expect(choose([a, b, ofA], { named: "a" })).toEqual(["f", "a"]);
+  });
+
+  it("leaves nothing of the build that is named", () => {
+    expect(choose([a, b, ofA], { named: "a" })).toEqual([undefined, "a"]);
   });
 });

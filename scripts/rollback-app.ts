@@ -7,8 +7,8 @@
  * it prints the app's deployment history, with the builds marked bad, and
  * changes nothing.
  *
- * After a deploy that failed, without `--to`, the build left is the failed one,
- * and the active build is deployed again only if the app is not running it.
+ * After a deploy that failed, the build left is the failed one. Without `--to`,
+ * the active build is deployed again only if the app is not running it.
  *
  * It signs in as the Databricks CLI does, with `--profile <profile>` or
  * DATABRICKS_CONFIG_PROFILE. What it prints is meant to be safe to paste into

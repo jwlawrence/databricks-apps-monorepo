@@ -151,11 +151,14 @@ export function afterFailedDeploy(
   ) {
     return undefined;
   }
-  // A failed deploy of the active build leaves nothing: it is never marked here.
-  const { originId } = traceOrigin(newest, history);
-  const ofActive = originId === traceOrigin(kept, history).originId;
+  // A failed deploy of the active build, or of the named one, leaves nothing:
+  // the mark would be on the build that stays or that is gone to.
+  const originOf = (each: Deployment) => traceOrigin(each, history).originId;
+  const keeps = [kept, named].some(
+    (each) => each && originOf(each) === originOf(newest),
+  );
   return {
-    leaving: ofActive ? undefined : newest,
+    leaving: keeps ? undefined : newest,
     target: named ?? (running ? undefined : kept),
   };
 }
