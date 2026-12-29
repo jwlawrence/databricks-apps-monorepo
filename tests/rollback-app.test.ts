@@ -159,6 +159,15 @@ describe("rollback:app --list against the stand-in CLI", () => {
     expect(status).toBe(0);
   });
 
+  it("takes no output from list-deployments for an empty history", () => {
+    const { status, stdout } = list({
+      ...app(),
+      answers: { "apps list-deployments": { stdout: "" } },
+    });
+    expect(stdout).toBe("sample-app has no deployments.\n");
+    expect(status).toBe(0);
+  });
+
   const said = `${USER} at ${appUrl(APP)}, ${SERVICE_PRINCIPAL}, profile ${PROFILE}\n`;
   it.each(["apps get", "apps list-deployments", "workspace export"])(
     "fails, without naming the workspace, when %s fails",

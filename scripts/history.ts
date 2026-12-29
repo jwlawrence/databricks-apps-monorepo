@@ -7,9 +7,10 @@ import { type Deployment, parseBuildInfo } from "./rollback.ts";
 /**
  * What a CLI command printed as JSON. A parse error would quote the output, a
  * piece of which redaction might not recognise, so it is not passed on.
+ * `ifBlank` is read where the command printed nothing.
  */
-function readJson(args: string[]): unknown {
-  const printed = must(args);
+function readJson(args: string[], ifBlank = ""): unknown {
+  const printed = must(args).trim() || ifBlank;
   try {
     return JSON.parse(printed);
   } catch {
