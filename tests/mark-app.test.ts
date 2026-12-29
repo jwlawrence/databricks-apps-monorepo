@@ -230,6 +230,26 @@ describe("mark:app against the stand-in CLI", () => {
     },
   );
 
+  it.each(["--bad", "--good"])(
+    "stops when a snapshot's build info is damaged, with %s",
+    (flag) => {
+      const { home, commands } = start(
+        fixture({
+          [`${snapshotFolder(B)}/build-info.json`]: '{"commit": "0123',
+        }),
+      );
+
+      const { status, output } = mark(APP, flag, A);
+
+      expect(status).toBe(1);
+      expect(output).toContain(`build-info.json of deployment ${B}`);
+      expect(output).toContain("cannot be read");
+      expect(commands()).not.toContain("workspace import");
+      expect(stored()).toBeUndefined();
+      expectSafe(output, home);
+    },
+  );
+
   /** A mark for a build none of whose deployments the history still has. */
   const orphan = {
     originId: "01f0gone",
