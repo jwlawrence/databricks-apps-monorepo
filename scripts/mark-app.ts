@@ -15,6 +15,7 @@ import {
   type Deployment,
   formatHistory,
   historyRows,
+  leavingOf,
   markFor,
   marksOn,
 } from "./rollback.ts";
@@ -28,12 +29,18 @@ const { name, values, extra, usageError } = deployArgs("mark:app", {
 if (Boolean(values.bad) === Boolean(values.good)) usageError();
 
 const { deployments, ...shown } = readHistory(name);
-const id = extra ?? shown.activeId;
-const deployment = deployments.find((each) => each.deployment_id === id);
+// With no id, the active deployment, which may have dropped out of the history.
+const deployment =
+  extra === undefined
+    ? leavingOf(
+        deployments,
+        shown.app.active_deployment as Deployment | undefined,
+      )
+    : deployments.find((each) => each.deployment_id === extra);
 if (!deployment) {
   const why =
     extra === undefined
-      ? `${name} has no active deployment in its history. Give a deployment id.`
+      ? `${name} has no active deployment. Give a deployment id.`
       : `That deployment id is not in the history of ${name}.`;
   fail(
     `${why} Nothing was changed. \`pnpm run rollback:app ${name} --list\` shows the ids.`,

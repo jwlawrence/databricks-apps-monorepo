@@ -231,6 +231,30 @@ describe("mark:app against the stand-in CLI", () => {
     },
   );
 
+  it("marks the active build though the history no longer has it", () => {
+    const gone = deployment(APP, "01f0gone", at(4));
+    start({
+      ...fixture(buildInfo("01f0gone")),
+      answers: {
+        "apps get": {
+          stdout: JSON.stringify({ active_deployment: gone }),
+        },
+      },
+    });
+
+    const { status } = mark(APP, "--bad");
+
+    expect(status).toBe(0);
+    expect(stored().marks).toEqual([
+      {
+        originId: "01f0gone",
+        commit: COMMIT,
+        buildHash: HASH,
+        markedAt: expect.any(String),
+      },
+    ]);
+  });
+
   it("asks for an id when nothing is active", () => {
     const state = fixture();
     state.apps[APP].activeDeploymentId = undefined;

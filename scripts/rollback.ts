@@ -125,7 +125,10 @@ const made = ({ create_time = "" }: Deployment) => Date.parse(create_time) || 0;
  * The deployment a rollback leaves: the active one as the history has it, or as
  * `apps get` has it where the history no longer does.
  */
-const leavingOf = (history: Deployment[], active: Deployment | undefined) =>
+export const leavingOf = (
+  history: Deployment[],
+  active: Deployment | undefined,
+) =>
   history.find((each) => each.deployment_id === active?.deployment_id) ??
   active;
 
