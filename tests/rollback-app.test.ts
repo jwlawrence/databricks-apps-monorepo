@@ -33,8 +33,8 @@ import { expectSafe, rowsOf } from "./stand-in/output.ts";
 
 const APP = "sample-app";
 
-// Made-up ids in the shapes an id might have. Redaction would take out the
-// last two, so the history must not put ids through it.
+// Made-up like A, B and C. Redaction would take out B and C, so the history must
+// not put ids through it.
 const D = "01f0aaaa0000000000000000000000d4";
 
 const at = (day: number) => `2026-01-0${day}T10:00:00Z`;
