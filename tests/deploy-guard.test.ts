@@ -27,3 +27,11 @@ describe("the marks against a new build", () => {
     expect(ids(marksAgainst("new", marks))).toEqual(expected);
   });
 });
+
+describe("the marks against a build with no hash", () => {
+  it("are none, a mark with no hash included", () => {
+    expect(marksAgainst(undefined, [mark("a1"), mark("a2", "new")])).toEqual(
+      [],
+    );
+  });
+});

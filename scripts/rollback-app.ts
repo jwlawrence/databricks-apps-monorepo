@@ -15,7 +15,8 @@
  * the repo: no profile, host, user or app URL.
  */
 import { deployArgs, fail, failSafely } from "./cli.ts";
-import { deploymentReport } from "./deploy.ts";
+import { activeOf, deploymentReport, shownId } from "./deploy.ts";
+import { deployFolder } from "./deploy-folder.ts";
 import { readHistory } from "./history.ts";
 import { withMark } from "./marks.ts";
 import { readMarks, writeMarks } from "./marks-store.ts";
@@ -23,15 +24,12 @@ import {
   afterFailedDeploy,
   chooseNamed,
   chooseRollback,
-  type Deployment,
   formatHistory,
   historyRows,
   markFor,
+  originOf,
   type Refusal,
-  shownId,
-  traceOrigin,
 } from "./rollback.ts";
-import { deploySnapshot } from "./snapshot-deploy.ts";
 
 failSafely();
 const { name, values, usageError } = deployArgs("rollback:app", {
@@ -49,7 +47,7 @@ if (values.force && values.to === undefined) usageError();
 const { app, deployments, activeId, builds } = readHistory(name);
 const marks = readMarks(name);
 const rows = historyRows(deployments, { activeId, builds, marks });
-const active = app.active_deployment as Deployment | undefined;
+const active = activeOf(app);
 // Running as the success rule has it.
 const { running } = deploymentReport(app, activeId);
 
@@ -73,9 +71,13 @@ const refusals: Record<Refusal, (id: string) => string> = {
 function choose() {
   const id = values.to;
   if (id === undefined) {
-    const failed = afterFailedDeploy(deployments, { active, running });
+    const failed = afterFailedDeploy(deployments, { active, running, builds });
     if (failed) return failed;
-    const { leaving, target } = chooseRollback(deployments, { active, marks });
+    const { leaving, target } = chooseRollback(deployments, {
+      active,
+      marks,
+      builds,
+    });
     if (target) return { leaving, target };
     return fail(
       `${name} has no build to roll back to: there is no other build that succeeded, is in the history and is not marked bad. Nothing was changed. Check out a good commit and run \`pnpm run deploy:app ${name}\`. \`pnpm run rollback:app ${name} --list\` shows the history.`,
@@ -84,12 +86,14 @@ function choose() {
   const choice = chooseNamed(deployments, id, {
     active,
     marks,
+    builds,
     force: values.force === true,
   });
   if (choice.refusal === undefined) {
     // A failed newest deployment is still what is left.
     const named = choice.target;
-    return afterFailedDeploy(deployments, { active, running, named }) ?? choice;
+    const after = { active, running, named, builds };
+    return afterFailedDeploy(deployments, after) ?? choice;
   }
   // Not through `fail`, which would take the id out.
   console.error(
@@ -130,17 +134,19 @@ if (values.list) {
   }
 
   if (target && snapshot) {
-    await deploySnapshot(name, app, snapshot);
+    await deployFolder(name, app, snapshot);
 
     // The row of the target, where every field is safe to print.
     const row = rows.find((each) => each.id === shownId(target.deployment_id));
-    const build = shownId(traceOrigin(target, deployments).originId);
+    const build = shownId(originOf(target, deployments));
     console.log(
       `\n${name} now runs the build of deployment ${build}, ${row?.commit ? `commit ${row.commit}` : "commit unknown"}.`,
     );
-  } else {
+  } else if (active) {
+    // Nothing to deploy and no refusal: the newest deployment failed, and the
+    // app is running the active one.
     console.log(
-      `The newest deployment failed. ${name} is still running the build of deployment ${shownId(traceOrigin(active as Deployment, deployments).originId)}. Nothing was deployed.`,
+      `The newest deployment failed. ${name} is still running the build of deployment ${shownId(originOf(active, deployments))}. Nothing was deployed.`,
     );
   }
   console.log(

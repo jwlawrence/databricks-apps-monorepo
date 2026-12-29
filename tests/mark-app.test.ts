@@ -4,20 +4,23 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  A,
   appFolder,
+  B,
+  C,
   deployment,
   type Fixture,
+  marksPath,
+  PROFILE,
+  said,
   snapshotFolder,
   standIn,
   USER,
 } from "./stand-in/harness.ts";
-import { expectSafe, PROFILE, rowsOf } from "./stand-in/output.ts";
+import { expectSafe, rowsOf } from "./stand-in/output.ts";
 
 const APP = "sample-app";
 const OTHER = "other-app";
-const A = "01f0aaaa0000000000000000000000a1";
-const B = "00000000-aaaa-bbbb-cccc-0000000000b2";
-const C = "123456789012345678";
 
 const at = (day: number) => `2026-01-0${day}T10:00:00Z`;
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
@@ -30,10 +33,6 @@ const buildInfo = (id: string) => ({
     builtAt: at(1),
   }),
 });
-
-/** Where an app's marks are kept: beside its folder, not inside it. */
-const marksFile = (app: string) =>
-  `/Workspace/Users/${USER}/databricks-apps-monorepo/${app}.marks.json`;
 
 /**
  * A is an original build, B copies it and C, the active one, is an original
@@ -75,7 +74,7 @@ const list = (app = APP) =>
   (project as ReturnType<typeof standIn>).run("rollback-app", app, "--list");
 /** The marks as the command left them in the workspace. */
 const stored = (app = APP) => {
-  const text = project?.state().files?.[marksFile(app)];
+  const text = project?.state().files?.[marksPath(app)];
   return text === undefined ? undefined : JSON.parse(text);
 };
 /** The ids of the rows marked bad. */
@@ -134,6 +133,22 @@ describe("mark:app against the stand-in CLI", () => {
     ]);
   });
 
+  it("removes with --good every mark that makes the build bad", () => {
+    const marks = [
+      { originId: "gone", buildHash: HASH, markedAt: at(1) },
+      { originId: A, markedAt: at(1) },
+      { originId: C, markedAt: at(1) },
+    ];
+    start(fixture({ [marksPath(APP)]: JSON.stringify({ version: 1, marks }) }));
+    expect(bad(list().stdout)).toEqual([C, B, A]);
+
+    const { status, stdout } = mark(APP, "--good", B);
+
+    expect(status).toBe(0);
+    expect(bad(stdout)).toEqual([C]);
+    expect(stored().marks).toEqual([marks[2]]);
+  });
+
   it("keeps one mark for a build marked twice", () => {
     start(fixture());
     mark(APP, "--bad", A);
@@ -175,7 +190,7 @@ describe("mark:app against the stand-in CLI", () => {
       "mkdirs",
       appFolder(APP).slice(0, appFolder(APP).lastIndexOf("/")),
     ]);
-    expect(write.slice(0, 3)).toEqual(["workspace", "import", marksFile(APP)]);
+    expect(write.slice(0, 3)).toEqual(["workspace", "import", marksPath(APP)]);
     expect(write).toContain("--overwrite");
   });
 
@@ -215,6 +230,30 @@ describe("mark:app against the stand-in CLI", () => {
     },
   );
 
+  it("marks the active build though the history no longer has it", () => {
+    const gone = deployment(APP, "01f0gone", at(4));
+    start({
+      ...fixture(buildInfo("01f0gone")),
+      answers: {
+        "apps get": {
+          stdout: JSON.stringify({ active_deployment: gone }),
+        },
+      },
+    });
+
+    const { status } = mark(APP, "--bad");
+
+    expect(status).toBe(0);
+    expect(stored().marks).toEqual([
+      {
+        originId: "01f0gone",
+        commit: COMMIT,
+        buildHash: HASH,
+        markedAt: expect.any(String),
+      },
+    ]);
+  });
+
   it("asks for an id when nothing is active", () => {
     const state = fixture();
     state.apps[APP].activeDeploymentId = undefined;
@@ -233,7 +272,7 @@ describe("mark:app against the stand-in CLI", () => {
     ["of the wrong shape", `{ "marks": "${USER}" }`],
   ])("stops, and writes nothing, on a marks file that is %s", (_, content) => {
     const { home, commands, state } = start(
-      fixture({ [marksFile(APP)]: content }),
+      fixture({ [marksPath(APP)]: content }),
     );
 
     for (const run of [
@@ -248,10 +287,9 @@ describe("mark:app against the stand-in CLI", () => {
       expectSafe(output, home);
     }
     expect(commands()).not.toContain("workspace import");
-    expect(state().files?.[marksFile(APP)]).toBe(content);
+    expect(state().files?.[marksPath(APP)]).toBe(content);
   });
 
-  const said = `${USER} at https://x.databricksapps.com, profile ${PROFILE}\n`;
   it.each(["current-user me", "workspace mkdirs", "workspace import"])(
     "fails, without naming the workspace, when %s fails",
     (command) => {

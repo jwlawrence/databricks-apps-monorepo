@@ -15,7 +15,7 @@ import {
   env,
   fail,
   failSafely,
-  must,
+  readJson,
   repo,
 } from "./cli.ts";
 import { type AppInfo, activeDeployment, compareDeployment } from "./deploy.ts";
@@ -25,13 +25,12 @@ const { name } = deployArgs("check:deploy-isolation");
 const others = apps.filter((app) => app !== name);
 
 function readApps(): Map<string, AppInfo> {
-  const listed: (AppInfo & { name: string })[] = JSON.parse(
-    must(
-      ["apps", "list", "-o", "json"],
-      // Said of a CLI that cannot be run as of one that fails.
-      "`databricks apps list` failed.\n",
-    ) || "[]",
-  );
+  const listed = readJson(
+    ["apps", "list", "-o", "json"],
+    "[]",
+    // Said of a CLI that cannot be run as of one that fails.
+    "`databricks apps list` failed.\n",
+  ) as (AppInfo & { name: string })[];
   return new Map(listed.map((app) => [app.name, app]));
 }
 

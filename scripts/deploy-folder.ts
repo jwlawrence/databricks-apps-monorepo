@@ -1,12 +1,10 @@
 /**
- * Puts an app on the build in a snapshot folder, and holds it to the success
- * rule of `deploy:app`. `deploy-app.ts` has its own copy of the wait and the
- * report.
+ * Puts an app on the build in a workspace folder, the one `deploy:app` uploaded
+ * or a deployment's snapshot, and holds it to the success rule.
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import { clean, databricks, fail, must, readJson } from "./cli.ts";
-import { type AppInfo, deploymentReport } from "./deploy.ts";
-import { shownId } from "./rollback.ts";
+import { type AppInfo, deploymentReport, shownId } from "./deploy.ts";
 
 /**
  * The app once it is neither deploying nor unavailable, or as it is after five
@@ -46,15 +44,14 @@ function madeId(args: string[]): string | undefined {
 }
 
 /**
- * Deploys `snapshot` as the app `name`, starting it first if `app`, which is
- * what `apps get` said of it, is stopped. It returns once the app is running
- * the new deployment. If it is not, it prints the app's logs and exits with an
- * error.
+ * Deploys `folder` as the app `name`, starting it first if `app`, which is what
+ * the CLI said of it, is stopped. It returns once the app is running the new
+ * deployment. If it is not, it prints the app's logs and exits with an error.
  */
-export async function deploySnapshot(
+export async function deployFolder(
   name: string,
   app: AppInfo,
-  snapshot: string,
+  folder: string,
 ): Promise<void> {
   if (app.compute_status?.state === "STOPPED") {
     console.log(`\n> Starting the app ${name}`);
@@ -62,12 +59,14 @@ export async function deploySnapshot(
   }
 
   console.log(`\n> Deploying ${name}`);
+  // The name is passed so that the CLI deploys the folder, and does not run its
+  // bundle pipeline.
   const deploymentId = madeId([
     "apps",
     "deploy",
     name,
     "--source-code-path",
-    snapshot,
+    folder,
     "-o",
     "json",
   ]);

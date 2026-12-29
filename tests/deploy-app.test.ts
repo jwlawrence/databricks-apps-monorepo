@@ -25,15 +25,18 @@ import {
   workspaceAppPath,
 } from "../scripts/deploy.ts";
 import {
+  A,
   appFolder,
   appUrl,
   deployment,
   type Fixture,
+  marksPath,
+  PROFILE,
   snapshotFolder,
   standIn,
   USER,
 } from "./stand-in/harness.ts";
-import { expectSafe, PROFILE } from "./stand-in/output.ts";
+import { expectSafe } from "./stand-in/output.ts";
 
 const repo = path.resolve(import.meta.dirname, "..");
 
@@ -240,7 +243,7 @@ describe("deploy:app against the stand-in CLI", () => {
   let project: ReturnType<typeof standIn> | undefined;
   afterEach(() => project?.cleanup());
 
-  const old = "01f0aaaa0000000000000000000000a1";
+  const old = A;
   const oldFile = `${appFolder("sample-app")}/dist/no-longer-built.js`;
   const fixture = (app: Fixture["apps"][string] = {}): Fixture => ({
     apps: {
@@ -270,14 +273,7 @@ describe("deploy:app against the stand-in CLI", () => {
     const folder = appFolder("sample-app");
     expect(project.calls()).toEqual([
       ["current-user", "me", "-o", "json"],
-      [
-        "workspace",
-        "export",
-        `${path.dirname(folder)}/sample-app.marks.json`,
-        "-o",
-        "text",
-      ],
-      ["current-user", "me", "-o", "json"],
+      ["workspace", "export", marksPath("sample-app"), "-o", "text"],
       ["workspace", "delete", folder, "--recursive"],
       [
         "workspace",
@@ -311,7 +307,7 @@ describe("deploy:app against the stand-in CLI", () => {
     const { project, status } = deploy(fixture({ computeState: "STOPPED" }));
 
     expect(status).toBe(0);
-    expect(project.commands().slice(5)).toEqual([
+    expect(project.commands().slice(4)).toEqual([
       "apps list",
       "apps start",
       "apps deploy",
@@ -339,6 +335,20 @@ describe("deploy:app against the stand-in CLI", () => {
     expect(project.state().apps["sample-app"].activeDeploymentId).toBe(old);
     expectSafe(output, project.home);
   });
+
+  it("fails, with the logs, when the deploy does not print JSON", () => {
+    const { project, status, output } = deploy({
+      ...fixture({ logs: "crashed\n" }),
+      answers: { "apps deploy": { stdout: appFolder("sample-app") } },
+    });
+
+    expect(status).toBe(1);
+    expect(output).toContain("`databricks apps deploy` did not print JSON.");
+    expect(output).toContain("crashed");
+    expect(output).toContain("sample-app is NOT running this deployment.");
+    expect(output).not.toContain("/Workspace");
+    expectSafe(output, project.home);
+  });
 });
 
 describe("check:deploy-isolation against the stand-in CLI", () => {
@@ -350,7 +360,7 @@ describe("check:deploy-isolation against the stand-in CLI", () => {
     deployments: [deployment(app, id, "2026-01-02T10:00:00Z")],
   });
   const apps = {
-    "sample-app": active("sample-app", "01f0aaaa0000000000000000000000a1"),
+    "sample-app": active("sample-app", A),
     "other-app": active("other-app", "01f0aaaa0000000000000000000000b1"),
   };
 
@@ -618,12 +628,10 @@ describe("deploy:app with marks, against the stand-in CLI", () => {
   let project: ReturnType<typeof standIn>;
   afterEach(() => project.cleanup());
 
-  const active = "01f0aaaa0000000000000000000000a1";
+  const active = A;
   // Shapes that redaction takes out of other text.
   const uuidId = "9a8b7c6d-1234-4abc-9def-0123456789ab";
   const longId = "123456789012345678";
-  const marksFile = (app: string) =>
-    `${path.dirname(appFolder(app))}/${app}.marks.json`;
   const marksOf = (...marks: { originId: string; buildHash?: string }[]) =>
     JSON.stringify({
       version: 1,
@@ -678,7 +686,7 @@ describe("deploy:app with marks, against the stand-in CLI", () => {
   it("refuses a build marked bad, names it and uploads nothing", () => {
     const hash = deployedOnce();
     project.addFile(
-      marksFile("sample-app"),
+      marksPath("sample-app"),
       marksOf(
         { originId: uuidId, buildHash: hash },
         { originId: longId, buildHash: hash },
@@ -698,7 +706,6 @@ describe("deploy:app with marks, against the stand-in CLI", () => {
   });
 
   const uploadsAndDeploys = [
-    "current-user me",
     "workspace delete",
     "workspace import-dir",
     "apps list",
@@ -709,7 +716,7 @@ describe("deploy:app with marks, against the stand-in CLI", () => {
   it("deploys a marked build with --force, without reading the marks", () => {
     const hash = deployedOnce();
     project.addFile(
-      marksFile("sample-app"),
+      marksPath("sample-app"),
       marksOf({ originId: uuidId, buildHash: hash }),
     );
 
@@ -717,13 +724,13 @@ describe("deploy:app with marks, against the stand-in CLI", () => {
 
     expect(output).toContain("sample-app is running.");
     expect(status).toBe(0);
-    expect(commands).toEqual(uploadsAndDeploys);
+    expect(commands).toEqual(["current-user me", ...uploadsAndDeploys]);
   });
 
   it("refuses the build mark:app marked, until its source changes", () => {
     deployedOnce();
     expect(project.run("mark-app", "sample-app", "--bad").status).toBe(0);
-    const marks = project.state().files?.[marksFile("sample-app")];
+    const marks = project.state().files?.[marksPath("sample-app")];
 
     expect(deployAgain().status).toBe(1);
 
@@ -738,7 +745,7 @@ describe("deploy:app with marks, against the stand-in CLI", () => {
       "workspace export",
       ...uploadsAndDeploys,
     ]);
-    expect(project.state().files?.[marksFile("sample-app")]).toBe(marks);
+    expect(project.state().files?.[marksPath("sample-app")]).toBe(marks);
   });
 
   it.each([
@@ -747,7 +754,7 @@ describe("deploy:app with marks, against the stand-in CLI", () => {
   ])("deploys despite a mark %s", (_, app, hashed) => {
     const hash = deployedOnce();
     project.addFile(
-      marksFile(app),
+      marksPath(app),
       marksOf({ originId: uuidId, buildHash: hashed ? hash : undefined }),
     );
 
@@ -763,7 +770,7 @@ describe("deploy:app with marks, against the stand-in CLI", () => {
 
   it("uploads nothing when the marks file cannot be read", () => {
     deployedOnce();
-    project.addFile(marksFile("sample-app"), "{ not marks");
+    project.addFile(marksPath("sample-app"), "{ not marks");
     const before = project.state();
 
     const { status, stderr, commands } = deployAgain();

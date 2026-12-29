@@ -10,22 +10,23 @@
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { buildHash } from "./build-info.ts";
 import {
   clean,
+  currentUserName,
   databricks,
   deployArgs,
   fail,
   failSafely,
   isMissing,
   must,
+  readJson,
   repo,
 } from "./cli.ts";
-import { type AppInfo, deploymentReport, workspaceAppPath } from "./deploy.ts";
+import { type AppInfo, shownId, workspaceAppPath } from "./deploy.ts";
+import { deployFolder } from "./deploy-folder.ts";
 import { marksAgainst } from "./deploy-guard.ts";
 import { readMarks } from "./marks-store.ts";
-import { shownId } from "./rollback.ts";
 
 failSafely();
 const { name, values } = deployArgs("deploy:app", {
@@ -62,10 +63,7 @@ if (!values.force) {
 }
 
 step("Uploading the deployable app folder");
-const user: { userName?: string } = JSON.parse(
-  must(["current-user", "me", "-o", "json"]),
-);
-const target = workspaceAppPath(user.userName ?? "", name);
+const target = workspaceAppPath(currentUserName(), name);
 // Emptied first: an upload only adds and overwrites, so a file that the build
 // no longer writes would otherwise stay and be deployed.
 const removal = databricks(["workspace", "delete", target, "--recursive"]);
@@ -76,68 +74,15 @@ if (removal.status !== 0 && !isMissing(removal.stderr)) {
 must(["workspace", "import-dir", folder, target, "--overwrite"]);
 console.log("Uploaded to the app's own folder under your workspace user.");
 
-const listed: (AppInfo & { name: string })[] = JSON.parse(
-  must(["apps", "list", "-o", "json"]) || "[]",
-);
+const listed = readJson(["apps", "list", "-o", "json"], "[]") as (AppInfo & {
+  name: string;
+})[];
 const existing = listed.find((app) => app.name === name);
 if (!existing) {
   step(`Creating the app ${name} (this starts its compute)`);
   must(["apps", "create", name, "-o", "json"]);
-} else if (existing.compute_status?.state === "STOPPED") {
-  step(`Starting the app ${name}`);
-  must(["apps", "start", name, "-o", "json"]);
 }
 
-step(`Deploying ${name}`);
-// The name is passed so that the CLI deploys the uploaded folder, and does not
-// run its bundle pipeline.
-const deploy = databricks([
-  "apps",
-  "deploy",
-  name,
-  "--source-code-path",
-  target,
-  "-o",
-  "json",
-]);
-let deploymentId: string | undefined;
-if (deploy.status === 0) {
-  deploymentId = JSON.parse(deploy.stdout).deployment_id;
-} else {
-  console.error(clean(deploy.stderr));
-}
-
-step("Reading the app's state");
-const read = (): AppInfo =>
-  JSON.parse(must(["apps", "get", name, "-o", "json"]));
-let app = read();
-for (
-  let attempt = 0;
-  attempt < 30 &&
-  deploymentId &&
-  ["DEPLOYING", "UNAVAILABLE"].includes(app.app_status?.state ?? "");
-  attempt++
-) {
-  await sleep(10_000);
-  app = read();
-}
-
-const { running, ...report } = deploymentReport(app, deploymentId);
-console.log(
-  JSON.stringify(
-    { app: name, ...report, checkedAt: new Date().toISOString() },
-    null,
-    2,
-  ),
-);
-
-if (!running) {
-  const logs = databricks(["apps", "logs", name, "--tail-lines", "100"], {
-    timeout: 60_000,
-  });
-  console.error(clean(`${logs.stdout}${logs.stderr}`));
-  fail(
-    `\n${name} is NOT running this deployment. ${app.app_status?.message ?? ""} ${app.active_deployment?.status?.message ?? ""}`,
-  );
-}
+// A new app has had its compute started by creating it.
+await deployFolder(name, existing ?? {}, target);
 console.log(`\n${name} is running.`);

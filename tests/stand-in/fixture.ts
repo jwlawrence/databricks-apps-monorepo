@@ -9,6 +9,9 @@ export const SERVICE_PRINCIPAL = "11111111-2222-3333-4444-555555555555";
 export const appFolder = (app: string) =>
   `/Workspace/Users/${USER}/databricks-apps-monorepo/${app}`;
 
+/** The file the marks of one app are kept in, beside the app's folder. */
+export const marksPath = (app: string) => `${appFolder(app)}.marks.json`;
+
 /** The folder the platform keeps the source of one deployment in. */
 export const snapshotFolder = (deploymentId: string) =>
   `/Workspace/Users/${SERVICE_PRINCIPAL}/src/${deploymentId}`;
@@ -16,6 +19,20 @@ export const snapshotFolder = (deploymentId: string) =>
 /** The app URL the stand-in reports, which no command may print. */
 export const appUrl = (app: string) =>
   `https://${app}-1234567890123456.example.databricksapps.com`;
+
+/** The profile the tests pass, which no command may print. */
+export const PROFILE = "orchard-profile";
+
+/** What a CLI might say that identifies the workspace and who is using it. */
+export const said = `${USER} at ${appUrl("sample-app")}, ${SERVICE_PRINCIPAL}, profile ${PROFILE}\n`;
+
+/**
+ * Deployment ids of the shapes the platform uses. Redaction would take out B
+ * and C.
+ */
+export const A = "01f0aaaa0000000000000000000000a1";
+export const B = "00000000-aaaa-bbbb-cccc-0000000000b2";
+export const C = "123456789012345678";
 
 export interface Deployment {
   deployment_id: string;

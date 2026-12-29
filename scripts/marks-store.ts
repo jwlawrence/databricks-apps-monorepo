@@ -5,20 +5,13 @@
  * file's name. Only `readMarks` and `writeMarks` know this, so that a service
  * could take its place.
  */
-import { databricks, fail, isMissing, must, readJson } from "./cli.ts";
-import { workspaceAppPath } from "./deploy.ts";
+import { currentUserName, fail, must, readWorkspaceFile } from "./cli.ts";
+import { parentOf, workspaceAppPath } from "./deploy.ts";
 import { formatMarks, type Mark, parseMarks } from "./marks.ts";
 
-// Asked once, though a command reads the marks and then writes them.
-let userName: string | undefined;
-
 function marksPath(app: string) {
-  userName ??= (
-    readJson(["current-user", "me", "-o", "json"]) as { userName?: string }
-  ).userName;
-  const appFolder = workspaceAppPath(userName ?? "", app);
   return {
-    folder: appFolder.slice(0, appFolder.lastIndexOf("/")),
+    folder: parentOf(workspaceAppPath(currentUserName(), app)),
     fileName: `${app}.marks.json`,
   };
 }
@@ -29,20 +22,9 @@ function marksPath(app: string) {
  */
 export function readMarks(app: string): Mark[] {
   const { folder, fileName } = marksPath(app);
-  // `-o text`, or a setting for JSON output would wrap the file's contents.
-  const result = databricks([
-    "workspace",
-    "export",
-    `${folder}/${fileName}`,
-    "-o",
-    "text",
-  ]);
-  if (result.status !== 0) {
-    if (isMissing(result.stderr)) return [];
-    return fail(`\`databricks workspace export\` failed.\n${result.stderr}`);
-  }
+  const text = readWorkspaceFile(`${folder}/${fileName}`);
   try {
-    return parseMarks(result.stdout);
+    return parseMarks(text);
   } catch (error) {
     return fail(
       `The marks file ${fileName} in your workspace folder cannot be read. ${(error as Error).message} Mend or delete it first.`,

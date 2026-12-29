@@ -8,10 +8,17 @@
  * the repo: no profile, host, user or app URL.
  */
 import { deployArgs, fail, failSafely } from "./cli.ts";
+import { activeOf, type Deployment } from "./deploy.ts";
 import { readHistory } from "./history.ts";
-import { withMark, withoutMark } from "./marks.ts";
+import { withMark } from "./marks.ts";
 import { readMarks, writeMarks } from "./marks-store.ts";
-import { formatHistory, historyRows, markFor } from "./rollback.ts";
+import {
+  formatHistory,
+  historyRows,
+  leavingOf,
+  markFor,
+  marksOn,
+} from "./rollback.ts";
 
 failSafely();
 const { name, values, extra, usageError } = deployArgs("mark:app", {
@@ -22,12 +29,15 @@ const { name, values, extra, usageError } = deployArgs("mark:app", {
 if (Boolean(values.bad) === Boolean(values.good)) usageError();
 
 const { deployments, ...shown } = readHistory(name);
-const id = extra ?? shown.activeId;
-const deployment = deployments.find((each) => each.deployment_id === id);
+// With no id, the active deployment, which may have dropped out of the history.
+const deployment =
+  extra === undefined
+    ? leavingOf(deployments, activeOf(shown.app))
+    : deployments.find((each) => each.deployment_id === extra);
 if (!deployment) {
   const why =
     extra === undefined
-      ? `${name} has no active deployment in its history. Give a deployment id.`
+      ? `${name} has no active deployment. Give a deployment id.`
       : `That deployment id is not in the history of ${name}.`;
   fail(
     `${why} Nothing was changed. \`pnpm run rollback:app ${name} --list\` shows the ids.`,
@@ -35,14 +45,16 @@ if (!deployment) {
 }
 
 const before = readMarks(name);
-const mark = markFor(
-  deployment,
-  deployments,
-  shown.builds,
-  new Date().toISOString(),
-);
+/** `before` without the marks that make the build bad. */
+function withoutMarksOn(of: Deployment) {
+  const against = new Set(marksOn(of, deployments, before, shown.builds));
+  return before.filter((each) => !against.has(each));
+}
 const marks = values.bad
-  ? withMark(before, mark)
-  : withoutMark(before, mark.originId);
+  ? withMark(
+      before,
+      markFor(deployment, deployments, shown.builds, new Date().toISOString()),
+    )
+  : withoutMarksOn(deployment);
 writeMarks(name, marks);
 console.log(formatHistory(historyRows(deployments, { ...shown, marks })));

@@ -3,45 +3,57 @@
  * Databricks CLI, and the decisions behind it that need no workspace.
  */
 import { afterEach, describe, expect, it } from "vitest";
+import { parseBuildInfo } from "../scripts/build-info.ts";
+import { shownId } from "../scripts/deploy.ts";
+import { waitUntilSettled } from "../scripts/deploy-folder.ts";
 import {
   afterFailedDeploy,
   chooseNamed,
   chooseRollback,
   formatHistory,
   historyRows,
-  parseBuildInfo,
-  shownId,
   traceOrigin,
 } from "../scripts/rollback.ts";
-import { waitUntilSettled } from "../scripts/snapshot-deploy.ts";
 import {
+  A,
   appFolder,
   appUrl,
+  B,
+  C,
   deployment,
   type Fixture,
-  SERVICE_PRINCIPAL,
+  marksPath,
+  PROFILE,
+  said,
   snapshotFolder,
   standIn,
   USER,
 } from "./stand-in/harness.ts";
-import { expectSafe, PROFILE, rowsOf } from "./stand-in/output.ts";
+import { expectSafe, rowsOf } from "./stand-in/output.ts";
 
 const APP = "sample-app";
 
-// Made-up ids in the shapes an id might have. Redaction would take out the
-// last two, so the history must not put ids through it.
-const A = "01f0aaaa0000000000000000000000a1";
-const B = "00000000-aaaa-bbbb-cccc-0000000000b2";
-const C = "123456789012345678";
+// Made-up like A, B and C. Redaction would take out B and C, so the history must
+// not put ids through it.
 const D = "01f0aaaa0000000000000000000000d4";
 
 const at = (day: number) => `2026-01-0${day}T10:00:00Z`;
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
-const buildInfo = (id: string, commit = COMMIT, dirty = false) => ({
+/** Each build has its own; the same hash would make two of them one build. */
+const HASHES: Record<string, string> = {
+  [A]: "a".repeat(64),
+  [B]: "b".repeat(64),
+};
+const buildInfo = (
+  id: string,
+  commit = COMMIT,
+  dirty = false,
+  buildHash = HASHES[id] ?? "f".repeat(64),
+) => ({
   [`${snapshotFolder(id)}/build-info.json`]: JSON.stringify({
     commit,
     dirty,
-    buildHash: "f".repeat(64),
+    buildHash,
     builtAt: at(1),
   }),
 });
@@ -105,13 +117,7 @@ describe("rollback:app --list against the stand-in CLI", () => {
       exported(C),
       exported(D),
       ["current-user", "me", "-o", "json"],
-      [
-        "workspace",
-        "export",
-        `/Workspace/Users/${USER}/databricks-apps-monorepo/${APP}.marks.json`,
-        "-o",
-        "text",
-      ],
+      ["workspace", "export", marksPath(APP), "-o", "text"],
     ]);
   });
 
@@ -157,7 +163,6 @@ describe("rollback:app --list against the stand-in CLI", () => {
     expect(status).toBe(0);
   });
 
-  const said = `${USER} at ${appUrl(APP)}, ${SERVICE_PRINCIPAL}, profile ${PROFILE}\n`;
   it.each(["apps get", "apps list-deployments", "workspace export"])(
     "fails, without naming the workspace, when %s fails",
     (command) => {
@@ -206,7 +211,7 @@ describe("rollback:app --list against the stand-in CLI", () => {
 
 describe("rollback:app against the stand-in CLI", () => {
   const OTHER = "other-app";
-  const marksFile = `/Workspace/Users/${USER}/databricks-apps-monorepo/${APP}.marks.json`;
+  const marksFile = marksPath(APP);
 
   let project: ReturnType<typeof standIn> | undefined;
   afterEach(() => project?.cleanup());
@@ -248,15 +253,13 @@ describe("rollback:app against the stand-in CLI", () => {
       ?.calls()
       .filter((call) => call[1] === "deploy")
       .map((call) => call[call.indexOf("--source-code-path") + 1]);
-  /** The origins marked in the workspace. */
-  const marked = () => {
+  const marks = () => {
     const text = project?.state().files?.[marksFile];
-    return text === undefined
-      ? undefined
-      : JSON.parse(text).marks.map(
-          (mark: { originId: string }) => mark.originId,
-        );
+    return text === undefined ? undefined : JSON.parse(text).marks;
   };
+  /** The origins marked in the workspace. */
+  const marked = () =>
+    marks()?.map((mark: { originId: string }) => mark.originId);
   const changes = () =>
     project
       ?.commands()
@@ -377,6 +380,98 @@ describe("rollback:app against the stand-in CLI", () => {
     expectSafe(output, made.home);
   });
 
+  /** A, then the same build deployed twice by `deploy:app`, as B and C. */
+  const builtTwice = (files: Record<string, string> = {}) =>
+    fixture(
+      {},
+      {
+        files: {
+          ...buildInfo(B, COMMIT, false, "f".repeat(64)),
+          ...buildInfo(C),
+          ...files,
+        },
+      },
+    );
+
+  it("passes over another deployment of the build it leaves", () => {
+    const made = start(builtTwice());
+    const { status, stdout } = rollBack();
+
+    expect(status).toBe(0);
+    expect(deployed()).toEqual([snapshotFolder(A)]);
+    expect(marked()).toEqual([C]);
+    const rows = rowsOf(made.run("rollback-app", APP, "--list").stdout);
+    expect(rows.filter((row) => row[3] === "bad").map((row) => row[0])).toEqual(
+      [C, B],
+    );
+    expect(stdout).toContain(`now runs the build of deployment ${A},`);
+  });
+
+  it("refuses --to another deployment of the running build", () => {
+    start(builtTwice());
+    const { status, stderr } = rollBack("--to", B, "--force");
+
+    expect(status).toBe(1);
+    expect(stderr).toContain(`already has the build of deployment ${B}.`);
+    expect(changes()).toEqual([]);
+  });
+
+  it("still knows a bad build once the mark's deployment has gone", () => {
+    const made = start(
+      fixture(
+        {
+          deployments: [
+            deployment(APP, B, at(2), { copies: "gone" }),
+            deployment(APP, C, at(3)),
+          ],
+        },
+        {
+          files: {
+            ...buildInfo(B),
+            [marksFile]: JSON.stringify({
+              version: 1,
+              marks: [{ originId: A, buildHash: HASHES[B], markedAt: at(1) }],
+            }),
+          },
+        },
+      ),
+    );
+    expect(rollBack().stderr).toContain("no build to roll back to");
+    expect(rollBack("--to", B).stderr).toContain("is marked bad");
+    expect(changes()).toEqual([]);
+    const rows = rowsOf(made.run("rollback-app", APP, "--list").stdout);
+    expect(rows[2].slice(0, 1)).toEqual([B]);
+    expect(rows[2][3]).toBe("bad");
+  });
+
+  it("knows the build it leaves when the history no longer has it", () => {
+    const gone = deployment(APP, D, at(9));
+    start(
+      fixture(
+        {},
+        {
+          files: {
+            ...buildInfo(B),
+            ...buildInfo(C),
+            ...buildInfo(D, COMMIT, false, "f".repeat(64)),
+          },
+          answers: {
+            "apps get": {
+              stdout: JSON.stringify({
+                app_status: { state: "RUNNING" },
+                compute_status: { state: "ACTIVE" },
+                active_deployment: gone,
+              }),
+            },
+          },
+        },
+      ),
+    );
+    rollBack();
+    expect(deployed()).toEqual([snapshotFolder(B)]);
+    expect(marks()).toMatchObject([{ originId: D, buildHash: "f".repeat(64) }]);
+  });
+
   it("deploys an older build that is named with --to", () => {
     const made = start(fixture());
     const { status, stdout, output } = rollBack("--to", A);
@@ -494,8 +589,6 @@ describe("rollback:app against the stand-in CLI", () => {
     expect(marked()).toBeUndefined();
   });
 
-  const said = `${USER} at ${appUrl(APP)}, ${SERVICE_PRINCIPAL}, profile ${PROFILE}\n`;
-
   it("keeps the mark, and prints the logs, when the deploy fails", () => {
     const made = start(
       fixture({ deployError: said, logs: `crashed: ${said}` }),
@@ -546,7 +639,7 @@ describe("rollback:app against the stand-in CLI", () => {
 });
 
 describe("rollback:app after a failed deploy, against the stand-in CLI", () => {
-  const marksFile = `/Workspace/Users/${USER}/databricks-apps-monorepo/${APP}.marks.json`;
+  const marksFile = marksPath(APP);
   // An id that redaction would take out, for the build that failed.
   const F = B;
   const FAILED_COMMIT = "fedcba9876543210fedcba9876543210fedcba98";
@@ -691,7 +784,7 @@ describe("rollback:app after a failed deploy, against the stand-in CLI", () => {
     expect(changes()).toEqual([]);
   });
 
-  it("never marks the active build for a failed deploy of it", () => {
+  it("rolls back as usual when only a redeploy of the active build failed", () => {
     const made = start(
       fixture({
         computeState: "STOPPED",
@@ -702,16 +795,15 @@ describe("rollback:app after a failed deploy, against the stand-in CLI", () => {
         ],
       }),
     );
-    const { status, stdout, output } = rollBack();
+    const { status, output } = rollBack();
 
     expect(status).toBe(0);
-    expect(deployed()).toEqual([snapshotFolder(D)]);
-    expect(marks()).toBeUndefined();
-    expect(stdout).not.toContain("Marked");
+    expect(deployed()).toEqual([snapshotFolder(A)]);
+    expect(marked()).toEqual([D]);
     expectSafe(output, made.home);
   });
 
-  it("does not mark the build named with --to, though a copy of it failed", () => {
+  it("marks the active build when only a redeploy of the named one failed", () => {
     start(
       fixture({
         deployments: [
@@ -723,7 +815,39 @@ describe("rollback:app after a failed deploy, against the stand-in CLI", () => {
     );
     expect(rollBack("--to", A).status).toBe(0);
     expect(deployed()).toEqual([snapshotFolder(A)]);
+    expect(marked()).toEqual([D]);
+  });
+
+  it("tries the same build again after a rollback deploy failed", () => {
+    start(
+      fixture({
+        deployError: "no room\n",
+        deployments: [deployment(APP, A, at(1)), deployment(APP, D, at(2))],
+      }),
+    );
+    expect(rollBack().status).toBe(1);
+    const second = rollBack();
+
+    expect(second.status).toBe(1);
+    expect(second.stderr).toContain("NOT running");
+    expect(deployed()).toEqual([snapshotFolder(A), snapshotFolder(A)]);
+    expect(marked()).toEqual([D]);
+  });
+
+  it("marks nothing when the failed build is the active one again", () => {
+    start({
+      ...fixture(),
+      files: {
+        ...buildInfo(A),
+        ...buildInfo(D),
+        ...buildInfo(F, FAILED_COMMIT, false, "f".repeat(64)),
+      },
+    });
+    const { status, stdout } = rollBack();
+
+    expect(status).toBe(0);
     expect(marks()).toBeUndefined();
+    expect(stdout).not.toContain("Marked");
   });
 
   it("does the same again on a second run", () => {
@@ -748,8 +872,6 @@ describe("rollback:app after a failed deploy, against the stand-in CLI", () => {
     expect(deployed()).toEqual([snapshotFolder(A)]);
     expect(marked()).toEqual([D]);
   });
-
-  const said = `${USER} at ${appUrl(APP)}, ${SERVICE_PRINCIPAL}, profile ${PROFILE}\n`;
 
   it("keeps the mark, and names nothing, when the redeploy fails", () => {
     const made = start(
@@ -957,6 +1079,7 @@ describe("the build a rollback goes to", () => {
     const { leaving, target } = chooseRollback(history, {
       active: history.find((each) => each.deployment_id === active),
       marks: marked.map(bad),
+      builds: new Map(),
     });
     return [leaving?.deployment_id, target?.deployment_id];
   };
@@ -1029,6 +1152,7 @@ describe("the build a rollback goes to", () => {
     const { leaving, target } = chooseRollback([a, b], {
       active: running,
       marks: [],
+      builds: new Map(),
     });
     expect([leaving, target?.deployment_id]).toEqual([running, "a"]);
   });
@@ -1037,6 +1161,7 @@ describe("the build a rollback goes to", () => {
     const { leaving, target } = chooseRollback([a, b], {
       active: undefined,
       marks: [],
+      builds: new Map(),
     });
     expect([leaving, target?.deployment_id]).toEqual([undefined, "b"]);
   });
@@ -1058,6 +1183,7 @@ describe("the build a --to rollback goes to", () => {
     const choice = chooseNamed(history, id, {
       active: history.find((each) => each.deployment_id === active),
       marks: marked.map((originId) => ({ originId, markedAt: at(9) })),
+      builds: new Map(),
       force,
     });
     return (
@@ -1136,6 +1262,7 @@ describe("a rollback after a deploy that failed", () => {
       active: byId(active),
       running,
       named: byId(named),
+      builds: new Map(),
     });
     return (
       choice && [choice.leaving?.deployment_id, choice.target?.deployment_id]
@@ -1182,34 +1309,155 @@ describe("a rollback after a deploy that failed", () => {
   });
 
   it("holds where the history no longer has the active deployment", () => {
-    const choice = afterFailedDeploy([a, f], { active: b, running: false });
+    const choice = afterFailedDeploy([a, f], {
+      active: b,
+      running: false,
+      builds: new Map(),
+    });
     expect(choice).toEqual({ leaving: f, target: b });
   });
 
   it("is not the case where the absent active one is the newer", () => {
     const later = deployment(APP, "c", at(4));
     expect(
-      afterFailedDeploy([a, f], { active: later, running: true }),
+      afterFailedDeploy([a, f], {
+        active: later,
+        running: true,
+        builds: new Map(),
+      }),
     ).toBeUndefined();
   });
 
-  const ofB = deployment(APP, "f", at(3), { copies: "b", state: "FAILED" });
-  const ofA = deployment(APP, "f", at(3), { copies: "a", state: "FAILED" });
+  const c = deployment(APP, "c", at(3));
+  const copyOfB = deployment(APP, "r", at(4), {
+    copies: "b",
+    state: "FAILED",
+  });
+  const later = [
+    { running: true },
+    { running: false },
+    { running: false, named: "a" },
+  ];
+
+  it.each(later)(
+    "is not the case for a failed copy of an older build: %j",
+    (options) => {
+      expect(
+        choose([a, b, c, copyOfB], { active: "c", ...options }),
+      ).toBeUndefined();
+    },
+  );
+
+  it.each(later)(
+    "is not the case for a failed copy of the active build: %j",
+    (options) => {
+      expect(choose([a, b, copyOfB], options)).toBeUndefined();
+    },
+  );
 
   it.each([
-    ["while it runs", {}, [undefined, undefined]],
-    ["to be deployed again", { running: false }, [undefined, "b"]],
-    ["for a named one", { named: "a" }, [undefined, "a"]],
-  ])("leaves nothing of the active build %s", (_, options, chosen) => {
-    expect(choose([a, b, ofB], options)).toEqual(chosen);
-  });
+    ["while it runs", true, ["f", undefined]],
+    ["to redeploy the active build", false, ["f", "b"]],
+  ])(
+    "holds past a failed redeploy of the active build, %s",
+    (_, running, chosen) => {
+      expect(choose([a, b, f, copyOfB], { running })).toEqual(chosen);
+    },
+  );
 
-  // As the rule is written: the failed build is left, whatever it copied.
-  it("leaves a failed redeploy of an older build", () => {
-    expect(choose([a, b, ofA])).toEqual(["f", undefined]);
-  });
-
+  // Only a deploy made by hand can put a failed build's snapshot to use.
   it("leaves nothing of the build that is named", () => {
-    expect(choose([a, b, ofA], { named: "a" })).toEqual([undefined, "a"]);
+    const ofF = deployment(APP, "m", at(2), { copies: "f" });
+    expect(choose([a, ofF, b, f], { named: "m" })).toEqual([undefined, "m"]);
+  });
+});
+
+describe("the build a rollback goes to after a failed rollback", () => {
+  it("is the same as before, and the active build stays the one left", () => {
+    const [a, b, c] = ["a", "b", "c"].map((id, day) =>
+      deployment(APP, id, at(day + 1)),
+    );
+    const failed = deployment(APP, "r", at(4), {
+      copies: "b",
+      state: "FAILED",
+    });
+    const { leaving, target } = chooseRollback([a, b, c, failed], {
+      active: c,
+      marks: [{ originId: "c", markedAt: at(9) }],
+      builds: new Map(),
+    });
+    expect([leaving?.deployment_id, target?.deployment_id]).toEqual(["c", "b"]);
+  });
+});
+
+describe("a build known by its hash", () => {
+  const history = ["a", "x1", "x2"].map((id, day) =>
+    deployment(APP, id, at(day + 1)),
+  );
+  const [, x1, x2] = history;
+  const hashed = (hashes: Record<string, string>) =>
+    new Map(
+      Object.entries(hashes).map(([id, buildHash]) => [
+        id,
+        { ...parsed, buildHash },
+      ]),
+    );
+  const twice = hashed({ a: "old", x1: "new", x2: "new" });
+  const mark = (buildHash?: string) => [
+    { originId: "gone", buildHash, markedAt: at(9) },
+  ];
+
+  it.each([
+    ["is left out as the one being left", twice, [], "a"],
+    [
+      "is left out as marked",
+      hashed({ a: "old", x1: "bad" }),
+      mark("bad"),
+      "a",
+    ],
+    ["matches no mark without a hash", new Map(), mark(), "x1"],
+    ["matches no mark when it has none", new Map(), mark("new"), "x1"],
+  ])("%s", (_, builds, marks, target) => {
+    const choice = chooseRollback(history, { active: x2, marks, builds });
+    expect(choice.target?.deployment_id).toBe(target);
+  });
+
+  it.each([
+    ["the running build", [], "active"],
+    ["a marked build", mark("new"), "active"],
+  ])("is refused by --to as %s", (_, marks, refusal) => {
+    const options = { active: x2, marks, builds: twice, force: false };
+    expect(chooseNamed(history, "x1", options).refusal).toBe(refusal);
+  });
+
+  it("is refused by --to as bad unless forced", () => {
+    const options = { active: x2, marks: mark("old"), builds: twice };
+    expect(chooseNamed(history, "a", { ...options, force: false })).toEqual({
+      refusal: "bad",
+    });
+    expect(
+      chooseNamed(history, "a", { ...options, force: true }),
+    ).toMatchObject({ target: history[0] });
+  });
+
+  // a was marked, then it and its first copy left the history.
+  it("is that of a copy whose links have dropped out", () => {
+    const r2 = deployment(APP, "r2", at(4), { copies: "r1" });
+    const builds = hashed({ r2: "bad", x2: "new" });
+    const rows = historyRows([r2, x2], { builds, marks: mark("bad") });
+    expect(rows.map((row) => [row.id, row.bad])).toEqual([
+      ["r2", true],
+      ["x2", false],
+    ]);
+  });
+
+  it("is not left where the failed build is the one that stays", () => {
+    const failed = deployment(APP, "f", at(4), { state: "FAILED" });
+    const choice = afterFailedDeploy([x1, x2, failed], {
+      active: x2,
+      running: true,
+      builds: hashed({ x2: "new", f: "new" }),
+    });
+    expect(choice?.leaving).toBeUndefined();
   });
 });

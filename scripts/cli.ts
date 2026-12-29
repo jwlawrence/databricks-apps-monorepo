@@ -112,12 +112,28 @@ export const isMissing = (stderr: string) =>
   /does(n't| not) exist|RESOURCE_DOES_NOT_EXIST/i.test(stderr);
 
 /**
+ * The text of a workspace file, or nothing where there is none. Any other
+ * failure to read it stops the command.
+ */
+export function readWorkspaceFile(file: string): string | undefined {
+  // `-o text`, or a setting for JSON output would wrap the file's contents.
+  const result = databricks(["workspace", "export", file, "-o", "text"]);
+  if (result.status === 0) return result.stdout;
+  if (isMissing(result.stderr)) return undefined;
+  return fail(`\`databricks workspace export\` failed.\n${result.stderr}`);
+}
+
+/**
  * What a CLI command printed as JSON. A parse error would quote the output, a
  * piece of which redaction might not recognise, so it is not passed on.
  * `ifBlank` is read where the command printed nothing.
  */
-export function readJson(args: string[], ifBlank = ""): unknown {
-  const printed = must(args).trim() || ifBlank;
+export function readJson(
+  args: string[],
+  ifBlank = "",
+  couldNotRun?: string,
+): unknown {
+  const printed = must(args, couldNotRun).trim() || ifBlank;
   try {
     return JSON.parse(printed);
   } catch {
@@ -125,6 +141,17 @@ export function readJson(args: string[], ifBlank = ""): unknown {
       `\`databricks ${args.slice(0, 2).join(" ")}\` did not print JSON.`,
     );
   }
+}
+
+// Asked once, though a command may want it more than once.
+let userName: string | undefined;
+
+/** The name of the user the CLI is signed in as; empty if it gives none. */
+export function currentUserName(): string {
+  userName ??=
+    (readJson(["current-user", "me", "-o", "json"]) as { userName?: string })
+      .userName ?? "";
+  return userName;
 }
 
 /** Runs a CLI command that has to work, and returns what it printed. */

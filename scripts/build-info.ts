@@ -19,6 +19,24 @@ export interface BuildInfo {
   builtAt: string;
 }
 
+/** The `build-info.json` of a snapshot, or nothing if it is not one. */
+export function parseBuildInfo(text: string): BuildInfo | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const { commit, dirty, buildHash, builtAt } = (value ??
+    {}) as Partial<BuildInfo>;
+  return typeof commit === "string" &&
+    typeof dirty === "boolean" &&
+    typeof buildHash === "string" &&
+    typeof builtAt === "string"
+    ? { commit, dirty, buildHash, builtAt }
+    : undefined;
+}
+
 /**
  * A hash over the path and contents of every file in `folder`, except its
  * `build-info.json`, so that the commit and the build time do not change it.
