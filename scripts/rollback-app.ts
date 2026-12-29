@@ -1,27 +1,79 @@
 /**
- * `pnpm run rollback:app <name> --list` prints one app's deployment history,
- * with the builds marked bad, and changes nothing.
+ * `pnpm run rollback:app <name>` puts one app back on its last known good
+ * build, from the snapshot the platform kept of it, without building anything.
+ * The build it leaves is marked bad unless `--no-mark` is given. With `--list`
+ * it prints the app's deployment history, with the builds marked bad, and
+ * changes nothing.
  *
  * It signs in as the Databricks CLI does, with `--profile <profile>` or
  * DATABRICKS_CONFIG_PROFILE. What it prints is meant to be safe to paste into
  * the repo: no profile, host, user or app URL.
  */
-import { deployArgs, failSafely } from "./cli.ts";
+import { deployArgs, fail, failSafely } from "./cli.ts";
 import { readHistory } from "./history.ts";
-import { readMarks } from "./marks-store.ts";
-import { formatHistory, historyRows } from "./rollback.ts";
+import { withMark } from "./marks.ts";
+import { readMarks, writeMarks } from "./marks-store.ts";
+import {
+  chooseRollback,
+  type Deployment,
+  formatHistory,
+  historyRows,
+  markFor,
+  shownId,
+} from "./rollback.ts";
+import { deploySnapshot } from "./snapshot-deploy.ts";
 
 failSafely();
-const { name, values, usageError } = deployArgs("rollback:app", {
-  options: { list: { type: "boolean" } },
-  usage: "--list [--profile <profile>]",
+const { name, values } = deployArgs("rollback:app", {
+  options: { list: { type: "boolean" }, "no-mark": { type: "boolean" } },
+  usage: "[--no-mark] [--list] [--profile <profile>]",
 });
-if (!values.list) usageError();
 
-const { deployments, ...shown } = readHistory(name);
+const { app, deployments, activeId, builds } = readHistory(name);
 const marks = readMarks(name);
-console.log(
-  deployments.length === 0
-    ? `${name} has no deployments.`
-    : formatHistory(historyRows(deployments, { ...shown, marks })),
-);
+const rows = historyRows(deployments, { activeId, builds, marks });
+
+if (values.list) {
+  console.log(
+    deployments.length === 0
+      ? `${name} has no deployments.`
+      : formatHistory(rows),
+  );
+} else {
+  const { leaving, target } = chooseRollback(deployments, {
+    active: app.active_deployment as Deployment | undefined,
+    marks,
+  });
+  const snapshot = target?.deployment_artifacts?.source_code_path;
+  if (!target || !snapshot) {
+    fail(
+      `${name} has no build to roll back to: there is no other build that succeeded, is in the history and is not marked bad. Nothing was changed. Check out a good commit and run \`pnpm run deploy:app ${name}\`. \`pnpm run rollback:app ${name} --list\` shows the history.`,
+    );
+  }
+
+  // Marked before the deploy, so that the mark stays if the deploy fails.
+  if (leaving && !values["no-mark"]) {
+    const mark = markFor(
+      leaving,
+      deployments,
+      builds,
+      new Date().toISOString(),
+    );
+    writeMarks(name, withMark(marks, mark));
+    // Not through `clean`, which would take the id out.
+    console.log(
+      `Marked the build of deployment ${shownId(mark.originId)} bad.`,
+    );
+  }
+
+  await deploySnapshot(name, app, snapshot);
+
+  // The row of the target, where every field is safe to print.
+  const row = rows.find((each) => each.id === shownId(target.deployment_id));
+  console.log(
+    `\n${name} now runs the build of deployment ${row?.rollbackOf ?? row?.id}, ${row?.commit ? `commit ${row.commit}` : "commit unknown"}.`,
+  );
+  console.log(
+    "Warning: `main` is unchanged, and `deploy:app` builds from your checkout. Fix or revert the bad change in a pull request.",
+  );
+}

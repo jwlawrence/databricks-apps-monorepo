@@ -27,7 +27,8 @@ export function readBuildInfo(deployment: Deployment): BuildInfo | undefined {
 
 /**
  * What `historyRows` shows of the app `name`: its deployments, the id of the
- * active one, and the build info of each that has it, by deployment id.
+ * active one, and the build info of each that has it, by deployment id. `app`
+ * is what `apps get` said of it.
  */
 export function readHistory(name: string) {
   const app = readJson(["apps", "get", name, "-o", "json"]) as AppInfo;
@@ -43,6 +44,7 @@ export function readHistory(name: string) {
     if (build) builds.set(deployment.deployment_id, build);
   }
   return {
+    app,
     deployments,
     activeId: app.active_deployment?.deployment_id,
     builds,
