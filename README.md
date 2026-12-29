@@ -2,11 +2,14 @@
 
 A proof of concept: one pnpm monorepo as the home for several Databricks Apps,
 with shared packages for UI and data and each app deployed on its own. The
-full plan is the spec in GitHub issue #1.
+full plan is the spec in GitHub issue #1. Per-app rollback, added afterwards, is
+the spec in issue #18.
 
-This README is the POC's result, and stands in for an architecture doc. The
-[results](#results) come first, then how to repeat them, the evidence, and what
-the POC cannot show.
+This README is the POC's result. The [results](#results) come first, then how to
+repeat them, the evidence, and what the POC cannot show. How the parts fit
+together, with the deploy and rollback flows, is in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the terms used for builds and
+rollbacks are in [scripts/GLOSSARY.md](scripts/GLOSSARY.md).
 
 ## Results
 
@@ -61,19 +64,20 @@ flowchart LR
 
 ## Layout
 
-| Path                 | Contents                                                           |
-| -------------------- | ------------------------------------------------------------------ |
-| `apps/*`             | One Databricks App each.                                           |
-| `apps/harvest-board` | App 1: AppKit, the shared header and the data in the shared table. |
-| `apps/cider-tally`   | App 2: AppKit, the shared header and a row count, no table.        |
-| `templates/*`        | Sources for `databricks apps init`, not workspace members.         |
-| `packages/*`         | Shared packages the apps import.                                   |
-| `packages/data`      | `@orchard/data`: hard-coded rows, no data services.                |
-| `packages/ui`        | `@orchard/ui`: shared theme, header and sortable table.            |
-| `.github/workflows`  | CI: `pnpm run check` on PRs and `main`; never run yet.             |
-| `scripts/`           | Behind the `build:app`, `deploy:app` and check commands.           |
-| `tests/`             | Tests of the folder, scripts, diff check and lint rule.            |
-| `build/apps/<name>`  | The deployable app folders (generated, gitignored).                |
+| Path                 | Contents                                                              |
+| -------------------- | --------------------------------------------------------------------- |
+| `apps/*`             | One Databricks App each.                                              |
+| `apps/harvest-board` | App 1: AppKit, the shared header and the data in the shared table.    |
+| `apps/cider-tally`   | App 2: AppKit, the shared header and a row count, no table.           |
+| `templates/*`        | Sources for `databricks apps init`, not workspace members.            |
+| `packages/*`         | Shared packages the apps import.                                      |
+| `packages/data`      | `@orchard/data`: hard-coded rows, no data services.                   |
+| `packages/ui`        | `@orchard/ui`: shared theme, header and sortable table.               |
+| `.github/workflows`  | CI: `pnpm run check` on PRs and `main`; never run yet.                |
+| `scripts/`           | Behind `build:app`, `deploy:app`, `rollback:app`, `mark:app`, checks. |
+| `tests/`             | Tests of the folder, scripts, diff check and lint rule.               |
+| `docs/`              | The architecture doc, and notes for coding agents.                    |
+| `build/apps/<name>`  | The deployable app folders (generated, gitignored).                   |
 
 There is no task runner. Shared packages export TypeScript source, so they have
 no build step of their own; each app's build compiles them in.
@@ -146,6 +150,8 @@ To build one app and deploy it (needs a signed-in Databricks CLI):
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `pnpm run deploy:app <name>`             | Build, upload and deploy one app. [Details](#deploying).                                                 |
 | `pnpm run check:deploy-isolation <name>` | The same deploy, plus a check that no other app changed. [Details](#checking-that-deploys-are-separate). |
+| `pnpm run rollback:app <name>`           | Put one app back on its last good build, without building. [Details](#rolling-an-app-back).              |
+| `pnpm run mark:app <name> --bad\|--good` | Mark a build of one app bad, or remove the mark. Deploys nothing. [Details](#marking-a-build).           |
 
 `check:deploy-isolation` compares against the other apps' deployments, so on a
 new workspace deploy both apps with `deploy:app` first.
@@ -224,12 +230,13 @@ The name is lowercase letters, digits and hyphens.
 What gets uploaded as one app's source. It is prebuilt, so the platform only
 installs and starts it.
 
-| In the folder  | Why                                                                                                                        |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `dist/`        | Built server, with any `@orchard/*` it imports compiled in.                                                                |
-| `client/dist/` | Built client, with the shared header, theme and data.                                                                      |
-| `package.json` | The app's dependencies (optional ones too) minus `workspace:` ones; only a `start` script, so the platform builds nothing. |
-| `app.yaml`     | The app's, with the command changed to `npm run start`.                                                                    |
+| In the folder     | Why                                                                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `dist/`           | Built server, with any `@orchard/*` it imports compiled in.                                                                |
+| `client/dist/`    | Built client, with the shared header, theme and data.                                                                      |
+| `package.json`    | The app's dependencies (optional ones too) minus `workspace:` ones; only a `start` script, so the platform builds nothing. |
+| `app.yaml`        | The app's, with the command changed to `npm run start`.                                                                    |
+| `build-info.json` | What tells this build from another: the commit, whether the working tree was dirty, the build hash and the build time.     |
 
 - **The command.** It has to be a one-line list in the app's `app.yaml`, such as
   `command: ["pnpm", "run", "start"]`; `build:app` stops at anything else.
@@ -243,6 +250,11 @@ installs and starts it.
   server can import `@orchard/data` this way. Neither app's server imports a
   shared package today, so no check exercises it, and it was not re-checked. It
   cannot import `@orchard/ui`, which is React for the browser.
+- **The build hash.** A SHA-256 over the path and contents of every other file
+  in the folder, in a fixed order. `build-info.json` is left out of it, so the
+  commit and the build time do not change it: two builds with the same files
+  have the same hash, whatever commit they were made on. Without a git checkout
+  the commit is `unknown`.
 - **Where.** `build/apps/<name>` is gitignored, which decides how it is
   uploaded: see [Which command uploads the folder?](#which-command-uploads-the-folder).
 
@@ -257,13 +269,16 @@ pnpm run deploy:app harvest-board --profile <profile>
 The command:
 
 1. Builds that app's deployable app folder (`build:app`).
-2. Empties the app's own workspace folder,
+2. Reads the app's marks and stops, uploading nothing, if the build hash of the
+   new build is that of a build marked bad
+   ([the guard](#the-guard-in-deployapp)). `--force` skips this step.
+3. Empties the app's own workspace folder,
    `/Workspace/Users/<user>/databricks-apps-monorepo/<name>`, and uploads the
    deployable app folder to it.
-3. Creates the Databricks App `<name>` if it does not exist, or starts it if it
+4. Creates the Databricks App `<name>` if it does not exist, or starts it if it
    is stopped.
-4. Deploys that workspace folder as that app.
-5. Reads the app back and prints its state, active deployment id and update
+5. Deploys that workspace folder as that app.
+6. Reads the app back and prints its state, active deployment id and update
    time. It exits with an error unless this deployment is the active one,
    succeeded, and the app is running.
 
@@ -287,6 +302,184 @@ differ or if the deploy failed. If another app has no active deployment there is
 nothing to compare, so it deploys nothing and exits with an error.
 
 It compares those two fields only.
+
+## Rolling an app back
+
+If a bad change ships, in an app or in a shared package compiled into it, one
+command puts one app back on its last good build:
+
+```sh
+pnpm run rollback:app harvest-board --profile <profile>
+```
+
+It builds nothing. The platform keeps a copy of the source of every deployment
+in a snapshot folder of its own, named by the deployment id, and those folders
+outlive `deploy:app` emptying the app's folder. A rollback deploys one of them
+again, which makes a new deployment (a rollback deployment) of an old build.
+`main` is not touched: the command ends with a warning that the fix or revert
+still has to go through a pull request, because the next `deploy:app` builds
+from your checkout.
+
+**Not yet run against a workspace.** Everything in this section is what the
+commands do against the stand-in Databricks CLI in the tests. The recorded live
+run that the spec asks for (a broken shared change rolled back on one app, with
+the other app unchanged) is still to be done, and
+[what has not been observed](#what-has-not-been-observed) lists what it has to
+settle. Only this was tried by hand, on Free Edition on December 28, 2026 with
+CLI 1.33.0: deploying an app's previous snapshot folder with
+`databricks apps deploy <name> --source-code-path <snapshot folder>` succeeded
+in about 40 seconds and the app ran it.
+
+### What it does
+
+```
+pnpm run rollback:app <name> [--to <deployment-id>] [--no-mark] [--list] [--force] [--profile <profile>]
+```
+
+1. Reads the app, its deployment history, the `build-info.json` in each
+   snapshot, and the app's marks.
+2. Picks the build to go to. Every build counts as good unless it is marked
+   bad. The target is the most recent build that succeeded, is still in the
+   history, is not marked bad and is not the build that is running. A build
+   that was deployed several times is offered once.
+3. Marks the build it leaves bad, so that a second rollback does not return to
+   it and `deploy:app` does not ship it again. `--no-mark` leaves the marks
+   alone. The mark is written before the deploy, so it stays if the deploy
+   fails.
+4. Starts the app if its compute is stopped, and deploys the target's snapshot
+   folder.
+5. Holds the result to the rule `deploy:app` uses: it exits with an error unless
+   the new deployment is the active one, succeeded, and the app is running.
+
+It touches no other app, and prints nothing that names the profile, host, user
+or app URL.
+
+| Flag        | What it changes                                                                                                                                                                                      |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--list`    | Prints the history and changes nothing, whatever else is given.                                                                                                                                      |
+| `--to <id>` | Goes to the build of that deployment, older or newer than the active one. Refused if the id is not in the history, did not succeed, has no snapshot, is the build already running, or is marked bad. |
+| `--force`   | With `--to` only: allows a build that is marked bad. The mark stays.                                                                                                                                 |
+| `--no-mark` | Marks nothing.                                                                                                                                                                                       |
+
+`--to` marks the build it leaves too, when it goes forwards as well as
+backwards. To step from an older build to a newer one without calling the older
+one bad, add `--no-mark`.
+
+`--list` prints one line for each deployment, newest first:
+
+```
+ID            CREATED               COMMIT          BAD  STATE      ACTIVE  ROLLBACK OF
+<id of C2>    2026-01-04T10:00:00Z  0123456789ab         SUCCEEDED  active  <id of A>
+<id of B>     2026-01-03T10:00:00Z  89abcdef0123    bad  SUCCEEDED
+<id of A>     2026-01-02T10:00:00Z  0123456789ab         SUCCEEDED
+```
+
+That is an illustration with made-up values, not recorded output. A commit is
+followed by `(dirty)` if the working tree differed from it, and a build from
+before `build-info.json` shows `commit unknown`; it can still be a target and be
+marked.
+
+### After a deploy that failed
+
+If the newest deployment is a build that failed, and it is newer than the
+active deployment, the failed build is the one being left:
+
+- A plain `rollback:app` marks the failed build bad and keeps the active build.
+  It deploys nothing while the app is running, and deploys the active build's
+  snapshot again if the app is not.
+- If the active build is itself marked bad, it is not kept: the failed build
+  and the active one are both marked, and the app goes to the build an ordinary
+  rollback would pick.
+- With `--to`, the failed build and the active build are both marked, and the
+  named build is deployed.
+
+A rollback deployment that failed is not such a build: it is ignored, and the
+next rollback behaves as if it had not been tried.
+
+### Marking a build
+
+```
+pnpm run mark:app <name> (--bad | --good) [<deployment-id>] [--profile <profile>]
+```
+
+`--bad` marks a build bad and `--good` removes the mark. With no id it takes
+the active deployment. It prints the resulting history as `--list` does, and
+deploys, starts and stops nothing.
+
+A mark belongs to a build, not to one deployment of it. Marking a rollback
+deployment marks the original build it copied, and with it every other
+deployment of that build. A mark also records the build's hash where its
+snapshot has one, and any deployment with that hash counts as marked.
+
+Marks are kept in the workspace, not in the repo: one file for each app,
+`<name>.marks.json`, beside the app's folder in your workspace user folder. So
+marking needs no commit, and a mark on one app has no effect on another. No
+file means no marks. A file that is not a marks file stops every command that
+reads it, so that a damaged file is never read as "nothing is bad".
+
+A mark can outlive its build: the platform prunes the history, and the mark
+still stops `deploy:app`. `mark:app <name> --good <id>` then takes the id the
+mark was made for, which the refusal from `deploy:app` prints.
+
+### The guard in `deploy:app`
+
+After building and before uploading, `deploy:app` compares the new build's hash
+with the hashes recorded in the app's marks. On a match it stops, uploads
+nothing, names the deployment whose build it is the same as, and says how to
+override:
+
+```sh
+pnpm run deploy:app harvest-board --force
+```
+
+Only the hash counts. An unrelated commit does not let a bad build through,
+because the app's build is unchanged, and a commit that changes the app's build
+deploys without removing any mark. A mark with no recorded hash (a build from
+before `build-info.json`) refuses nothing. With `--force` the marks are not
+read at all.
+
+### Limits
+
+- **How long snapshots are kept is not documented.** The docs say only that the
+  history holds an app's most recent deployments. A build that has left the
+  history cannot be a target. When no target is left, `rollback:app` changes
+  nothing and says so: check out a good commit and run `deploy:app`.
+- **Dependencies are not restored exactly.** The deployable app folder has no
+  lockfile and the platform runs `npm install` on every deploy. A rollback
+  restores the app's own code and the shared packages compiled into it;
+  transitive dependencies may be newer than when the build first ran.
+- **One unreadable snapshot stops every rollback.** If a `build-info.json`
+  cannot be read for a reason other than not being there, the commands stop,
+  since reading it as "no build info" could hide a build that is marked bad.
+- **A dead end.** If the newest deployment failed, the active build is marked
+  bad and no other build is left, `rollback:app` exits with an error and
+  changes nothing: the failed build is not marked and a stopped app is not
+  started. Deploy from a good commit with `deploy:app`, or clear the active
+  build with `mark:app <name> --good`.
+- **A rollback is a deploy.** On Free Edition it restarts the app's 24-hour
+  clock.
+- **The guard only knows builds it can match by hash.** Rebuilding the same
+  checkout on the same machine gave an identical folder. Whether another machine
+  or CI gives the same bytes is not known; if not, the guard misses a bad build
+  made elsewhere.
+- **Marks are one user's.** They sit in the deploying user's workspace folder
+  and are not shared between users.
+- **Redeploying a snapshot folder is not documented** either way. It is observed
+  behavior and could change.
+
+### What has not been observed
+
+These are assumed by the commands and by the stand-in CLI in the tests, and
+have not been seen on a workspace:
+
+- That a deploy which fails leaves the previous deployment active. The rule for
+  a failed deploy depends on it.
+- That a failed deployment keeps a snapshot folder with a readable
+  `build-info.json`. Without it the mark on a failed build has no hash, and
+  `deploy:app` cannot refuse that build.
+- That the marks file is stored as a plain file, and that reading a missing one
+  is reported as missing.
+- `rollback:app`, `mark:app` and the guard themselves, run against a workspace.
 
 ## Agent test tooling
 
@@ -1003,6 +1196,6 @@ Also not done:
 - Rebuilding an app as plain Vite + React (the spec's escape hatch) was not
   needed.
 - The free trial was not used.
-- A visual design round, an external model review and a full architecture doc
-  were skipped on purpose for this POC. This README and its one diagram stand in
-  for the architecture doc.
+- A visual design round and an external model review were skipped on purpose
+  for the POC. The architecture doc was added later, with per-app rollback:
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
