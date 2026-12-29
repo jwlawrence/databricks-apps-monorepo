@@ -10,37 +10,19 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { clean, deployArgs, env, fail, failSafely, repo } from "./cli.ts";
+import {
+  clean,
+  databricks,
+  deployArgs,
+  fail,
+  failSafely,
+  must,
+  repo,
+} from "./cli.ts";
 import { type AppInfo, deploymentReport, workspaceAppPath } from "./deploy.ts";
 
 failSafely();
-const name = deployArgs("deploy:app");
-
-function databricks(args: string[], timeout?: number) {
-  const result = spawnSync("databricks", args, {
-    cwd: repo,
-    env,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-    timeout,
-  });
-  // A command cut off by `timeout` still returns what it printed.
-  if (result.error && !(timeout && result.pid)) {
-    fail(`Could not run the Databricks CLI: ${result.error.message}`);
-  }
-  return result;
-}
-
-/** Runs a CLI command that has to work, and returns what it printed. */
-function must(args: string[]): string {
-  const result = databricks(args);
-  if (result.status !== 0) {
-    fail(
-      `\`databricks ${args.slice(0, 2).join(" ")}\` failed.\n${result.stderr}`,
-    );
-  }
-  return result.stdout;
-}
+const { name } = deployArgs("deploy:app");
 
 const step = (message: string) => console.log(`\n> ${message}`);
 
@@ -136,10 +118,9 @@ console.log(
 );
 
 if (!running) {
-  const logs = databricks(
-    ["apps", "logs", name, "--tail-lines", "100"],
-    60_000,
-  );
+  const logs = databricks(["apps", "logs", name, "--tail-lines", "100"], {
+    timeout: 60_000,
+  });
   console.error(clean(`${logs.stdout}${logs.stderr}`));
   fail(
     `\n${name} is NOT running this deployment. ${app.app_status?.message ?? ""} ${app.active_deployment?.status?.message ?? ""}`,
