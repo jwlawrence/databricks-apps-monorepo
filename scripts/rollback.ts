@@ -1,0 +1,155 @@
+/**
+ * The decisions behind `rollback-app.ts` that need no workspace: where each
+ * deployment's build came from, and how an app's history is printed.
+ */
+import type { BuildInfo } from "./build-info.ts";
+
+/** The fields of `databricks apps list-deployments -o json` that are read. */
+export interface Deployment {
+  deployment_id: string;
+  create_time?: string;
+  /** What was deployed from: the app's folder, or another's snapshot folder. */
+  source_code_path?: string;
+  /** The deployment's own snapshot folder. */
+  deployment_artifacts?: { source_code_path?: string };
+  status?: { state?: string };
+}
+
+const parentOf = (folder: string) => folder.slice(0, folder.lastIndexOf("/"));
+
+/**
+ * The deployment id whose snapshot folder `deployment` was deployed from, if
+ * it was. A snapshot folder is named by its deployment id and sits beside the
+ * other snapshot folders of the history.
+ */
+function copiedId(
+  { deployment_id, source_code_path: source }: Deployment,
+  history: Deployment[],
+): string | undefined {
+  if (!source) return undefined;
+  const beside = history.some((each) => {
+    const snapshot = each.deployment_artifacts?.source_code_path;
+    return snapshot && parentOf(snapshot) === parentOf(source);
+  });
+  const id = source.slice(source.lastIndexOf("/") + 1);
+  return beside && id !== deployment_id ? id : undefined;
+}
+
+/**
+ * The original build a deployment runs. `origin` is that deployment, unless it
+ * has dropped out of the history. If a rollback deployment in between has
+ * dropped out, nothing says what it copied, and its id is the origin.
+ */
+export function traceOrigin(
+  deployment: Deployment,
+  history: Deployment[],
+): { originId: string; origin: Deployment | undefined } {
+  let originId = deployment.deployment_id;
+  let origin: Deployment | undefined = deployment;
+  const seen = new Set([originId]);
+  while (origin) {
+    const copied = copiedId(origin, history);
+    if (copied === undefined || seen.has(copied)) break;
+    seen.add(copied);
+    originId = copied;
+    origin = history.find((each) => each.deployment_id === copied);
+  }
+  return { originId, origin };
+}
+
+/** The `build-info.json` of a snapshot, or nothing if it is not one. */
+export function parseBuildInfo(text: string): BuildInfo | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const { commit, dirty, buildHash, builtAt } = (value ??
+    {}) as Partial<BuildInfo>;
+  return typeof commit === "string" &&
+    typeof dirty === "boolean" &&
+    typeof buildHash === "string" &&
+    typeof builtAt === "string"
+    ? { commit, dirty, buildHash, builtAt }
+    : undefined;
+}
+
+/**
+ * A deployment id as it may be printed. Ids are printed as they are, because
+ * `redact` takes out UUIDs and long numbers, which an id may be. Only letters,
+ * digits, `_` and `-` get through, so no path, URL, host or email address does.
+ */
+export const shownId = (id: string) => (/^[\w-]+$/.test(id) ? id : "<id>");
+
+/** `value` if it has the shape of `pattern`, so that nothing else is printed. */
+const shaped = (value: string | undefined, pattern: RegExp) =>
+  value !== undefined && pattern.test(value) ? value : undefined;
+
+/** One deployment of the history, with every field safe to print. */
+export interface HistoryRow {
+  id: string;
+  createdAt: string;
+  /** Shortened, and marked if the working tree was dirty. */
+  commit: string | undefined;
+  state: string;
+  active: boolean;
+  /** The origin, for a rollback deployment. */
+  rollbackOf: string | undefined;
+}
+
+/** An app's history, newest first. `builds` is by deployment id. */
+export function historyRows(
+  history: Deployment[],
+  {
+    activeId,
+    builds,
+  }: { activeId?: string; builds: ReadonlyMap<string, BuildInfo> },
+): HistoryRow[] {
+  const made = ({ create_time = "" }: Deployment) =>
+    Date.parse(create_time) || 0;
+  return [...history]
+    .sort((a, b) => made(b) - made(a))
+    .map((deployment) => {
+      const id = deployment.deployment_id;
+      const build = builds.get(id);
+      const commit = shaped(build?.commit, /^[0-9a-f]{7,64}$/i)?.slice(0, 12);
+      const { originId } = traceOrigin(deployment, history);
+      return {
+        id: shownId(id),
+        createdAt:
+          shaped(deployment.create_time, /^\d{4}-\d\d-\d\dT[\d:.+-]+Z?$/) ??
+          "unknown",
+        commit: commit && build?.dirty ? `${commit} (dirty)` : commit,
+        state: shaped(deployment.status?.state, /^[A-Z_]+$/) ?? "UNKNOWN",
+        active: id === activeId,
+        rollbackOf: originId === id ? undefined : shownId(originId),
+      };
+    });
+}
+
+/** The rows as a table with one line for each, under a line of headings. */
+export function formatHistory(rows: HistoryRow[]): string {
+  const table = [
+    ["ID", "CREATED", "COMMIT", "STATE", "ACTIVE", "ROLLBACK OF"],
+    ...rows.map((row) => [
+      row.id,
+      row.createdAt,
+      row.commit ?? "commit unknown",
+      row.state,
+      row.active ? "active" : "",
+      row.rollbackOf ?? "",
+    ]),
+  ];
+  const widths = table[0].map((_, column) =>
+    Math.max(...table.map((line) => line[column].length)),
+  );
+  return table
+    .map((line) =>
+      line
+        .map((cell, column) => cell.padEnd(widths[column]))
+        .join("  ")
+        .trimEnd(),
+    )
+    .join("\n");
+}
