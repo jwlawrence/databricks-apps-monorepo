@@ -83,11 +83,23 @@ describe("whether a deployment is bad", () => {
     ["another build is marked", d, "a", false],
     ["only a copy of its build is named", a, "b", false],
   ])("when %s", (_, of, originId, bad) => {
-    expect(isBad(of, history, [{ originId, markedAt: NOW }])).toBe(bad);
+    const marks = [{ originId, markedAt: NOW }];
+    expect(isBad(of, history, marks, new Map())).toBe(bad);
   });
 
   it("holds when the original build has dropped out of the history", () => {
-    expect(isBad(b, [b, d], [mark])).toBe(true);
+    expect(isBad(b, [b, d], [mark], new Map())).toBe(true);
+  });
+
+  it.each([
+    ["its own snapshot", "d"],
+    ["the snapshot of its origin", "a"],
+  ])("holds when %s has the hash of a mark", (_, id) => {
+    const of = id === "a" ? c : d;
+    const marks = [{ ...mark, originId: "gone" }];
+    const builds = new Map([[id, build("abc1234")]]);
+    expect(isBad(of, history, marks, builds)).toBe(true);
+    expect(isBad(of, history, marks, new Map())).toBe(false);
   });
 });
 

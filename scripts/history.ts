@@ -39,7 +39,13 @@ export function readHistory(name: string) {
   ) as Deployment[] | null;
   const deployments = listed ?? [];
   const builds = new Map<string, BuildInfo>();
-  for (const deployment of deployments) {
+  // The active deployment may have dropped out of the history, and its build
+  // hash still says what else runs its build.
+  const active = app.active_deployment as Deployment | undefined;
+  const dropped =
+    active &&
+    !deployments.some((each) => each.deployment_id === active.deployment_id);
+  for (const deployment of dropped ? [...deployments, active] : deployments) {
     const build = readBuildInfo(deployment);
     if (build) builds.set(deployment.deployment_id, build);
   }

@@ -73,9 +73,13 @@ const refusals: Record<Refusal, (id: string) => string> = {
 function choose() {
   const id = values.to;
   if (id === undefined) {
-    const failed = afterFailedDeploy(deployments, { active, running });
+    const failed = afterFailedDeploy(deployments, { active, running, builds });
     if (failed) return failed;
-    const { leaving, target } = chooseRollback(deployments, { active, marks });
+    const { leaving, target } = chooseRollback(deployments, {
+      active,
+      marks,
+      builds,
+    });
     if (target) return { leaving, target };
     return fail(
       `${name} has no build to roll back to: there is no other build that succeeded, is in the history and is not marked bad. Nothing was changed. Check out a good commit and run \`pnpm run deploy:app ${name}\`. \`pnpm run rollback:app ${name} --list\` shows the history.`,
@@ -84,12 +88,14 @@ function choose() {
   const choice = chooseNamed(deployments, id, {
     active,
     marks,
+    builds,
     force: values.force === true,
   });
   if (choice.refusal === undefined) {
     // A failed newest deployment is still what is left.
     const named = choice.target;
-    return afterFailedDeploy(deployments, { active, running, named }) ?? choice;
+    const after = { active, running, named, builds };
+    return afterFailedDeploy(deployments, after) ?? choice;
   }
   // Not through `fail`, which would take the id out.
   console.error(

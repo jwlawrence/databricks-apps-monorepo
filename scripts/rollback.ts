@@ -4,6 +4,7 @@
  * to and how an app's history is printed.
  */
 import type { BuildInfo } from "./build-info.ts";
+import { marksAgainst } from "./deploy-guard.ts";
 import type { Mark } from "./marks.ts";
 
 /** The fields of `databricks apps list-deployments -o json` that are read. */
@@ -59,15 +60,63 @@ export function traceOrigin(
   return { originId, origin };
 }
 
-/** Whether a deployment's origin is marked. */
-export function isBad(
+/** Build info by deployment id. */
+type Builds = ReadonlyMap<string, BuildInfo>;
+
+/**
+ * The build info of the build a deployment runs. A rollback deployment's
+ * snapshot is a copy of its origin's, so it serves where the origin's cannot be
+ * read.
+ */
+function buildOf(
+  deployment: Deployment,
+  history: Deployment[],
+  builds: Builds,
+): BuildInfo | undefined {
+  const { originId } = traceOrigin(deployment, history);
+  return builds.get(originId) ?? builds.get(deployment.deployment_id);
+}
+
+/**
+ * Whether two deployments run one build: they have one origin, or snapshots
+ * with the same build hash, as two `deploy:app` runs of a build do.
+ */
+function sameBuild(
+  one: Deployment,
+  other: Deployment,
+  history: Deployment[],
+  builds: Builds,
+): boolean {
+  const hash = buildOf(one, history, builds)?.buildHash;
+  return (
+    traceOrigin(one, history).originId ===
+      traceOrigin(other, history).originId ||
+    (hash !== undefined && hash === buildOf(other, history, builds)?.buildHash)
+  );
+}
+
+/**
+ * The marks that make a deployment's build bad: the one of its origin, and any
+ * with its build hash.
+ */
+export function marksOn(
   deployment: Deployment,
   history: Deployment[],
   marks: Mark[],
-): boolean {
+  builds: Builds,
+): Mark[] {
   const { originId } = traceOrigin(deployment, history);
-  return marks.some((mark) => mark.originId === originId);
+  const hash = buildOf(deployment, history, builds)?.buildHash;
+  const byHash = new Set(marksAgainst(hash, marks));
+  return marks.filter((mark) => mark.originId === originId || byHash.has(mark));
 }
+
+export const isBad = (
+  deployment: Deployment,
+  history: Deployment[],
+  marks: Mark[],
+  builds: Builds,
+): boolean => marksOn(deployment, history, marks, builds).length > 0;
 
 /** When a deployment was made, as a number to order by. */
 const made = ({ create_time = "" }: Deployment) => Date.parse(create_time) || 0;
@@ -87,16 +136,17 @@ const leavingOf = (history: Deployment[], active: Deployment | undefined) =>
  *
  * Each build is offered once, as its most recent deployment that succeeded and
  * has a snapshot folder to deploy. `target` is the most recently made of those
- * builds that is not marked bad and is not the one being left.
+ * builds that is not bad and is not the one being left.
  */
 export function chooseRollback(
   history: Deployment[],
-  { active, marks }: { active: Deployment | undefined; marks: Mark[] },
+  {
+    active,
+    marks,
+    builds,
+  }: { active: Deployment | undefined; marks: Mark[]; builds: Builds },
 ): { leaving: Deployment | undefined; target: Deployment | undefined } {
   const leaving = leavingOf(history, active);
-  const passedOver = new Set(marks.map((mark) => mark.originId));
-  if (leaving) passedOver.add(traceOrigin(leaving, history).originId);
-
   const candidates = new Map<string, { target: Deployment; built: number }>();
   const oldestFirst = [...history].sort((a, b) => made(a) - made(b));
   for (const deployment of oldestFirst) {
@@ -106,8 +156,13 @@ export function chooseRollback(
     ) {
       continue;
     }
+    if (
+      isBad(deployment, history, marks, builds) ||
+      (leaving && sameBuild(deployment, leaving, history, builds))
+    ) {
+      continue;
+    }
     const { originId, origin } = traceOrigin(deployment, history);
-    if (passedOver.has(originId)) continue;
     // A later deployment of the same build takes the place of an earlier one.
     candidates.set(originId, {
       target: deployment,
@@ -136,9 +191,11 @@ export function afterFailedDeploy(
     active,
     running,
     named,
+    builds,
   }: {
     active: Deployment | undefined;
     running: boolean;
+    builds: Builds;
     /** The deployment named with `--to`, once `chooseNamed` has taken it. */
     named?: Deployment;
   },
@@ -162,9 +219,8 @@ export function afterFailedDeploy(
   }
   // A failed deploy of the active build, or of the named one, leaves nothing:
   // the mark would be on the build that stays or that is gone to.
-  const originOf = (each: Deployment) => traceOrigin(each, history).originId;
   const keeps = [kept, named].some(
-    (each) => each && originOf(each) === originOf(newest),
+    (each) => each && sameBuild(each, newest, history, builds),
   );
   return {
     leaving: keeps ? undefined : newest,
@@ -187,8 +243,14 @@ export function chooseNamed(
   {
     active,
     marks,
+    builds,
     force,
-  }: { active: Deployment | undefined; marks: Mark[]; force: boolean },
+  }: {
+    active: Deployment | undefined;
+    marks: Mark[];
+    builds: Builds;
+    force: boolean;
+  },
 ):
   | { refusal: Refusal }
   | {
@@ -203,20 +265,19 @@ export function chooseNamed(
   if (!target.deployment_artifacts?.source_code_path) {
     return { refusal: "no-snapshot" };
   }
-  // By origin, so that leaving the build would not mark the one gone to.
-  const { originId } = traceOrigin(target, history);
-  if (leaving && traceOrigin(leaving, history).originId === originId) {
+  // Leaving the build would mark the one gone to.
+  if (leaving && sameBuild(target, leaving, history, builds)) {
     return { refusal: "active" };
   }
-  if (!force && isBad(target, history, marks)) return { refusal: "bad" };
+  if (!force && isBad(target, history, marks, builds)) {
+    return { refusal: "bad" };
+  }
   return { leaving, target };
 }
 
 /**
  * The mark for the build a deployment runs: its origin, with the commit and
- * build hash where a snapshot of that build has them. `builds` is by
- * deployment id. A rollback deployment's snapshot is a copy of its origin's, so
- * it serves where the origin's cannot be read.
+ * build hash where a snapshot of that build has them.
  */
 export function markFor(
   deployment: Deployment,
@@ -225,7 +286,7 @@ export function markFor(
   markedAt: string,
 ): Mark {
   const { originId } = traceOrigin(deployment, history);
-  const build = builds.get(originId) ?? builds.get(deployment.deployment_id);
+  const build = buildOf(deployment, history, builds);
   return {
     originId,
     commit: build?.commit === "unknown" ? undefined : build?.commit,
@@ -302,7 +363,7 @@ export function historyRows(
           shaped(deployment.create_time, /^\d{4}-\d\d-\d\dT[\d:.+-]+Z?$/) ??
           "unknown",
         commit: commit && build?.dirty ? `${commit} (dirty)` : commit,
-        bad: isBad(deployment, history, marks),
+        bad: isBad(deployment, history, marks, builds),
         state: shaped(deployment.status?.state, /^[A-Z_]+$/) ?? "UNKNOWN",
         active: id === activeId,
         rollbackOf: originId === id ? undefined : shownId(originId),

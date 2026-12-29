@@ -9,9 +9,15 @@
  */
 import { deployArgs, fail, failSafely } from "./cli.ts";
 import { readHistory } from "./history.ts";
-import { withMark, withoutMark } from "./marks.ts";
+import { withMark } from "./marks.ts";
 import { readMarks, writeMarks } from "./marks-store.ts";
-import { formatHistory, historyRows, markFor } from "./rollback.ts";
+import {
+  type Deployment,
+  formatHistory,
+  historyRows,
+  markFor,
+  marksOn,
+} from "./rollback.ts";
 
 failSafely();
 const { name, values, extra, usageError } = deployArgs("mark:app", {
@@ -35,14 +41,16 @@ if (!deployment) {
 }
 
 const before = readMarks(name);
-const mark = markFor(
-  deployment,
-  deployments,
-  shown.builds,
-  new Date().toISOString(),
-);
+/** `before` without the marks that make the build bad. */
+function withoutMarksOn(of: Deployment) {
+  const against = new Set(marksOn(of, deployments, before, shown.builds));
+  return before.filter((each) => !against.has(each));
+}
 const marks = values.bad
-  ? withMark(before, mark)
-  : withoutMark(before, mark.originId);
+  ? withMark(
+      before,
+      markFor(deployment, deployments, shown.builds, new Date().toISOString()),
+    )
+  : withoutMarksOn(deployment);
 writeMarks(name, marks);
 console.log(formatHistory(historyRows(deployments, { ...shown, marks })));

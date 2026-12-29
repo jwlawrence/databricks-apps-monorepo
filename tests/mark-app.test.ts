@@ -134,6 +134,22 @@ describe("mark:app against the stand-in CLI", () => {
     ]);
   });
 
+  it("removes with --good every mark that makes the build bad", () => {
+    const marks = [
+      { originId: "gone", buildHash: HASH, markedAt: at(1) },
+      { originId: A, markedAt: at(1) },
+      { originId: C, markedAt: at(1) },
+    ];
+    start(fixture({ [marksFile(APP)]: JSON.stringify({ version: 1, marks }) }));
+    expect(bad(list().stdout)).toEqual([C, B, A]);
+
+    const { status, stdout } = mark(APP, "--good", B);
+
+    expect(status).toBe(0);
+    expect(bad(stdout)).toEqual([C]);
+    expect(stored().marks).toEqual([marks[2]]);
+  });
+
   it("keeps one mark for a build marked twice", () => {
     start(fixture());
     mark(APP, "--bad", A);
