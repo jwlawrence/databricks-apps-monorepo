@@ -1,7 +1,7 @@
 /**
- * The parts of `pnpm run deploy:app <name>` that need no workspace: what it
- * refuses, and how it judges what the workspace says. The deploy itself is
- * checked against the live workspace (seam 2), not here.
+ * `pnpm run deploy:app <name>` and `check:deploy-isolation`: the commands run
+ * as processes against a stand-in Databricks CLI, and the decisions behind
+ * them that need no workspace. The real platform is checked only by a live run.
  */
 import { spawnSync } from "node:child_process";
 import {
@@ -24,6 +24,19 @@ import {
   redact,
   workspaceAppPath,
 } from "../scripts/deploy.ts";
+import {
+  A,
+  appFolder,
+  appUrl,
+  deployment,
+  type Fixture,
+  marksPath,
+  PROFILE,
+  snapshotFolder,
+  standIn,
+  USER,
+} from "./stand-in/harness.ts";
+import { expectSafe } from "./stand-in/output.ts";
 
 const repo = path.resolve(import.meta.dirname, "..");
 
@@ -226,6 +239,223 @@ describe("the scripts in a repo under the home folder", () => {
   });
 });
 
+describe("deploy:app against the stand-in CLI", () => {
+  let project: ReturnType<typeof standIn> | undefined;
+  afterEach(() => project?.cleanup());
+
+  const old = A;
+  const oldFile = `${appFolder("sample-app")}/dist/no-longer-built.js`;
+  const fixture = (app: Fixture["apps"][string] = {}): Fixture => ({
+    apps: {
+      "sample-app": {
+        activeDeploymentId: old,
+        deployments: [deployment("sample-app", old, "2026-01-02T10:00:00Z")],
+        ...app,
+      },
+    },
+    files: { [oldFile]: "old" },
+  });
+  const deploy = (from: Fixture) => {
+    project = standIn(from);
+    return { project, ...project.run("deploy-app", "sample-app") };
+  };
+  const expectSafe = (output: string, home: string) => {
+    for (const identifying of [home, USER, appUrl("sample-app")]) {
+      expect(output).not.toContain(identifying);
+    }
+  };
+
+  it("empties the app's folder, uploads, deploys it and reads the state", () => {
+    const { project, status, output } = deploy(fixture());
+
+    expect(output).toContain("sample-app is running.");
+    expect(status).toBe(0);
+    const folder = appFolder("sample-app");
+    expect(project.calls()).toEqual([
+      ["current-user", "me", "-o", "json"],
+      ["workspace", "export", marksPath("sample-app"), "-o", "text"],
+      ["workspace", "delete", folder, "--recursive"],
+      [
+        "workspace",
+        "import-dir",
+        `${project.root}/build/apps/sample-app`,
+        folder,
+        "--overwrite",
+      ],
+      ["apps", "list", "-o", "json"],
+      [
+        "apps",
+        "deploy",
+        "sample-app",
+        "--source-code-path",
+        folder,
+        "-o",
+        "json",
+      ],
+      ["apps", "get", "sample-app", "-o", "json"],
+    ]);
+    const { apps, files = {} } = project.state();
+    const made = apps["sample-app"].activeDeploymentId ?? "";
+    expect(made).not.toBe(old);
+    expect(files[oldFile]).toBeUndefined();
+    // The platform keeps each deployment's source in a folder of its own.
+    expect(files[`${snapshotFolder(made)}/app.yaml`]).toContain("npm");
+    expectSafe(output, project.home);
+  });
+
+  it("starts a stopped app before it deploys", () => {
+    const { project, status } = deploy(fixture({ computeState: "STOPPED" }));
+
+    expect(status).toBe(0);
+    expect(project.commands().slice(4)).toEqual([
+      "apps list",
+      "apps start",
+      "apps deploy",
+      "apps get",
+    ]);
+  });
+
+  it("fails, with the logs, when the deploy fails", () => {
+    const { project, status, output } = deploy(
+      fixture({
+        deployError: `${USER} may not deploy`,
+        logs: `served at ${appUrl("sample-app")} crashed\n`,
+      }),
+    );
+
+    expect(status).toBe(1);
+    expect(output).toContain("<user> may not deploy");
+    expect(output).toContain("served at <url> crashed");
+    expect(output).toContain("sample-app is NOT running this deployment.");
+    expect(project.commands().slice(-3)).toEqual([
+      "apps deploy",
+      "apps get",
+      "apps logs",
+    ]);
+    expect(project.state().apps["sample-app"].activeDeploymentId).toBe(old);
+    expectSafe(output, project.home);
+  });
+
+  it("fails, with the logs, when the deploy does not print JSON", () => {
+    const { project, status, output } = deploy({
+      ...fixture({ logs: "crashed\n" }),
+      answers: { "apps deploy": { stdout: appFolder("sample-app") } },
+    });
+
+    expect(status).toBe(1);
+    expect(output).toContain("`databricks apps deploy` did not print JSON.");
+    expect(output).toContain("crashed");
+    expect(output).toContain("sample-app is NOT running this deployment.");
+    expect(output).not.toContain("/Workspace");
+    expectSafe(output, project.home);
+  });
+});
+
+describe("check:deploy-isolation against the stand-in CLI", () => {
+  let project: ReturnType<typeof standIn> | undefined;
+  afterEach(() => project?.cleanup());
+
+  const active = (app: string, id: string) => ({
+    activeDeploymentId: id,
+    deployments: [deployment(app, id, "2026-01-02T10:00:00Z")],
+  });
+  const apps = {
+    "sample-app": active("sample-app", A),
+    "other-app": active("other-app", "01f0aaaa0000000000000000000000b1"),
+  };
+
+  it("deploys one app and finds the other unchanged", () => {
+    project = standIn({ apps });
+    const { status, output } = project.run(
+      "check-deploy-isolation",
+      "sample-app",
+    );
+    expect(output).toContain("sample-app was deployed. Unchanged: other-app.");
+    expect(status).toBe(0);
+    const deployed = project.calls().filter((call) => call[1] === "deploy");
+    expect(deployed.map((call) => call[2])).toEqual(["sample-app"]);
+  });
+
+  it("reports a CLI command that fails", () => {
+    project = standIn({
+      apps,
+      answers: { "apps list": { status: 1, stderr: "no access\n" } },
+    });
+    const { status, stderr } = project.run(
+      "check-deploy-isolation",
+      "sample-app",
+    );
+    expect(status).toBe(1);
+    expect(stderr).toContain("`databricks apps list` failed.\nno access");
+  });
+});
+
+describe("the arguments of a deploy command", () => {
+  let project: ReturnType<typeof standIn>;
+  beforeEach(() => {
+    project = standIn({ apps: { "sample-app": {}, "other-app": {} } });
+    // A command with flags and a positional of its own.
+    project.write(
+      "scripts/sample-command.ts",
+      `import { deployArgs, env, failSafely } from "./cli.ts";
+failSafely();
+const { name, values, extra, usageError } = deployArgs("sample:command", {
+  options: { bad: { type: "boolean" }, to: { type: "string" } },
+  positional: true,
+  usage: "[--bad] [--to <id>] [<id>] [--profile <profile>]",
+});
+if (values.bad && values.to) usageError();
+console.log(JSON.stringify([name, values, extra, env.DATABRICKS_CONFIG_PROFILE]));
+`,
+    );
+  });
+  afterEach(() => project.cleanup());
+
+  const usage =
+    "Usage: pnpm run sample:command <name> [--bad] [--to <id>] [<id>] [--profile <profile>], where <name> is one of: ";
+
+  it("reads the command's flags, its extra positional and the profile", () => {
+    const result = project.run(
+      "sample-command",
+      "sample-app",
+      "abc",
+      "--bad",
+      "-p",
+      "orchard",
+    );
+    expect(JSON.parse(result.stdout)).toEqual([
+      "sample-app",
+      { bad: true, profile: "orchard" },
+      "abc",
+      "orchard",
+    ]);
+  });
+
+  it.each([
+    [["no-such-app"]],
+    [["sample-app", "abc", "def"]],
+    [["sample-app", "--bad", "--to", "abc"]],
+  ])("prints the command's usage line for %j", (args: string[]) => {
+    const { status, stderr } = project.run("sample-command", ...args);
+    expect(status).toBe(1);
+    expect(stderr).toContain(usage);
+  });
+
+  it.each([
+    ["deploy-app", "[--force] [--profile <profile>]"],
+    ["check-deploy-isolation", "[--profile <profile>]"],
+  ])(
+    "%s prints usage for an unknown flag and calls nothing",
+    (script, flags) => {
+      const { status, stderr } = project.run(script, "sample-app", "--no-such");
+      expect(status).toBe(1);
+      expect(stderr).toContain("--no-such");
+      expect(stderr).toContain(`<name> ${flags}, where <name> is one of: `);
+      expect(project.calls()).toEqual([]);
+    },
+  );
+});
+
 describe("the workspace folder an app is uploaded to", () => {
   it("is one folder per app under the user's own folder", () => {
     expect(workspaceAppPath("ada@example.com", "harvest-board")).toBe(
@@ -391,5 +621,192 @@ describe("CLI output that is printed after a failure", () => {
   it("keeps what explains the failure", () => {
     const line = "npm error ENOTFOUND registry.npmjs.org 01f20228ccb81858";
     expect(redact(line, undefined)).toBe(line);
+  });
+});
+
+describe("deploy:app with marks, against the stand-in CLI", () => {
+  let project: ReturnType<typeof standIn>;
+  afterEach(() => project.cleanup());
+
+  const active = A;
+  // Shapes that redaction takes out of other text.
+  const uuidId = "9a8b7c6d-1234-4abc-9def-0123456789ab";
+  const longId = "123456789012345678";
+  const marksOf = (...marks: { originId: string; buildHash?: string }[]) =>
+    JSON.stringify({
+      version: 1,
+      marks: marks.map((mark) => ({
+        ...mark,
+        markedAt: "2026-01-03T10:00:00.000Z",
+      })),
+    });
+
+  /**
+   * A project whose app has been deployed once, and the hash of the build that
+   * deploy made: the next one makes the same build.
+   */
+  const deployedOnce = () => {
+    project = standIn({
+      apps: {
+        "sample-app": {
+          activeDeploymentId: active,
+          deployments: [
+            deployment("sample-app", active, "2026-01-02T10:00:00Z"),
+          ],
+        },
+        "other-app": {},
+      },
+      files: { [`${appFolder("sample-app")}/app.yaml`]: "old" },
+    });
+    expect(project.run("deploy-app", "sample-app").status).toBe(0);
+    const built = path.join(project.root, "build/apps/sample-app");
+    const { buildHash } = JSON.parse(
+      readFileSync(path.join(built, "build-info.json"), "utf8"),
+    );
+    return buildHash as string;
+  };
+
+  /** Deploys, and returns only the calls this deploy made. */
+  const deployAgain = (...flags: string[]) => {
+    const before = project.calls().length;
+    const result = project.run(
+      "deploy-app",
+      "sample-app",
+      "--profile",
+      PROFILE,
+      ...flags,
+    );
+    expectSafe(result.output, project.home);
+    return {
+      ...result,
+      commands: project.commands().slice(before),
+    };
+  };
+
+  it("refuses a build marked bad, names it and uploads nothing", () => {
+    const hash = deployedOnce();
+    project.addFile(
+      marksPath("sample-app"),
+      marksOf(
+        { originId: uuidId, buildHash: hash },
+        { originId: longId, buildHash: hash },
+      ),
+    );
+    const before = project.state();
+
+    const { status, stderr, commands } = deployAgain();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain("marked bad");
+    expect(stderr).toContain(uuidId);
+    expect(stderr).toContain(longId);
+    expect(stderr).toContain("pnpm run deploy:app sample-app --force");
+    expect(commands).toEqual(["current-user me", "workspace export"]);
+    expect(project.state()).toEqual(before);
+  });
+
+  const uploadsAndDeploys = [
+    "workspace delete",
+    "workspace import-dir",
+    "apps list",
+    "apps deploy",
+    "apps get",
+  ];
+
+  it("deploys a marked build with --force, without reading the marks", () => {
+    const hash = deployedOnce();
+    project.addFile(
+      marksPath("sample-app"),
+      marksOf({ originId: uuidId, buildHash: hash }),
+    );
+
+    const { status, output, commands } = deployAgain("--force");
+
+    expect(output).toContain("sample-app is running.");
+    expect(status).toBe(0);
+    expect(commands).toEqual(["current-user me", ...uploadsAndDeploys]);
+  });
+
+  it("refuses the build mark:app marked, until its source changes", () => {
+    deployedOnce();
+    expect(project.run("mark-app", "sample-app", "--bad").status).toBe(0);
+    const marks = project.state().files?.[marksPath("sample-app")];
+
+    expect(deployAgain().status).toBe(1);
+
+    project.write(
+      "apps/sample-app/app.yaml",
+      'command: ["pnpm", "run", "start"]\nenv: []\n',
+    );
+    const { status, commands } = deployAgain();
+    expect(status).toBe(0);
+    expect(commands).toEqual([
+      "current-user me",
+      "workspace export",
+      ...uploadsAndDeploys,
+    ]);
+    expect(project.state().files?.[marksPath("sample-app")]).toBe(marks);
+  });
+
+  it.each([
+    ["with no hash", "sample-app", false],
+    ["on another app", "other-app", true],
+  ])("deploys despite a mark %s", (_, app, hashed) => {
+    const hash = deployedOnce();
+    project.addFile(
+      marksPath(app),
+      marksOf({ originId: uuidId, buildHash: hashed ? hash : undefined }),
+    );
+
+    const { status, commands } = deployAgain();
+
+    expect(status).toBe(0);
+    expect(commands).toEqual([
+      "current-user me",
+      "workspace export",
+      ...uploadsAndDeploys,
+    ]);
+  });
+
+  it("uploads nothing when the marks file cannot be read", () => {
+    deployedOnce();
+    project.addFile(marksPath("sample-app"), "{ not marks");
+    const before = project.state();
+
+    const { status, stderr, commands } = deployAgain();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain("sample-app.marks.json");
+    expect(commands).toEqual(["current-user me", "workspace export"]);
+    expect(project.state()).toEqual(before);
+  });
+});
+
+describe("deploy:app when reading the marks fails", () => {
+  let project: ReturnType<typeof standIn>;
+  afterEach(() => project.cleanup());
+
+  it("uploads nothing and says nothing about the user", () => {
+    project = standIn({
+      apps: { "sample-app": {} },
+      answers: {
+        "workspace export": {
+          status: 1,
+          stderr: `Error: ${USER} may not read ${appUrl("sample-app")}\n`,
+        },
+      },
+    });
+
+    const { status, output } = project.run(
+      "deploy-app",
+      "sample-app",
+      "--profile",
+      PROFILE,
+    );
+
+    expect(status).toBe(1);
+    expect(output).toContain("<user> may not read <url>");
+    expectSafe(output, project.home);
+    expect(project.commands()).toEqual(["current-user me", "workspace export"]);
   });
 });

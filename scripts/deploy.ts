@@ -1,5 +1,9 @@
 /** The decisions behind `deploy-app.ts` that need no workspace. */
 
+/** The workspace folder that holds `folder`. */
+export const parentOf = (folder: string) =>
+  folder.slice(0, folder.lastIndexOf("/"));
+
 /**
  * The folder one app is uploaded to. It is deleted before each upload, so both
  * parts are checked to be a single, ordinary path segment.
@@ -15,15 +19,34 @@ export function workspaceAppPath(userName: string, appName: string): string {
   return `/Workspace/Users/${userName}/databricks-apps-monorepo/${appName}`;
 }
 
+/**
+ * The fields of a deployment that are read, of `databricks apps
+ * list-deployments -o json` and of the active one in `apps get`.
+ */
+export interface Deployment {
+  deployment_id: string;
+  create_time?: string;
+  update_time?: string;
+  /** What was deployed from: the app's folder, or another's snapshot folder. */
+  source_code_path?: string;
+  /** The deployment's own snapshot folder. */
+  deployment_artifacts?: { source_code_path?: string };
+  status?: { state?: string; message?: string };
+}
+
 /** The fields of `databricks apps get -o json` that are read. */
 export interface AppInfo {
   app_status?: { state?: string; message?: string };
   compute_status?: { state?: string; message?: string };
-  active_deployment?: {
-    deployment_id?: string;
-    update_time?: string;
-    status?: { state?: string; message?: string };
-  };
+  active_deployment?: Partial<Deployment>;
+}
+
+/** An app's active deployment, if it has one with an id. */
+export function activeOf({
+  active_deployment: active,
+}: AppInfo): Deployment | undefined {
+  const id = active?.deployment_id;
+  return id === undefined ? undefined : { ...active, deployment_id: id };
 }
 
 /**
@@ -81,6 +104,13 @@ export function redact(text: string, profile: string | undefined): string {
     .replace(/\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi, "<id>")
     .replace(/\b\d{12,}\b/g, "<id>");
 }
+
+/**
+ * A deployment id as it may be printed. Ids are printed as they are, because
+ * `redact` takes out UUIDs and long numbers, which an id may be. Only letters,
+ * digits, `_` and `-` get through, so no path, URL, host or email address does.
+ */
+export const shownId = (id: string) => (/^[\w-]+$/.test(id) ? id : "<id>");
 
 /** An app's active deployment, as far as it can be read. */
 export function activeDeployment(app: AppInfo | undefined) {

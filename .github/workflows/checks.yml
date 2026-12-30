@@ -33,3 +33,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
+      # Printed to compare with a build of the same commit made elsewhere: the
+      # guard in `deploy:app` matches builds by this hash.
+      - name: Build hashes
+        run: |
+          for app in apps/*/; do
+            name=$(basename "$app")
+            pnpm --silent run build:app "$name" > /dev/null
+            echo "$name $(jq -r .buildHash "build/apps/$name/build-info.json")"
+          done
