@@ -320,15 +320,11 @@ again, which makes a new deployment (a rollback deployment) of an old build.
 still has to go through a pull request, because the next `deploy:app` builds
 from your checkout.
 
-**Not yet run against a workspace.** Everything in this section is what the
-commands do against the stand-in Databricks CLI in the tests. The recorded live
-run that the spec asks for (a broken shared change rolled back on one app, with
-the other app unchanged) is still to be done, and
-[what has not been observed](#what-has-not-been-observed) lists what it has to
-settle. Only this was tried by hand, on Free Edition on December 28, 2026 with
-CLI 1.33.0: deploying an app's previous snapshot folder with
-`databricks apps deploy <name> --source-code-path <snapshot folder>` succeeded
-in about 40 seconds and the app ran it.
+**Run against a workspace once.** [The recorded live run](#the-recorded-live-run)
+shows a plain rollback, the guard and a failed deploy on Free Edition. The other
+paths (`--to`, `--force`, `--no-mark`, `mark:app`) have only run against the
+stand-in Databricks CLI in the tests;
+[what has not been observed](#what-has-not-been-observed) lists the rest.
 
 ### What it does
 
@@ -441,6 +437,72 @@ deploys without removing any mark. A mark with no recorded hash (a build from
 before `build-info.json`) refuses nothing. With `--force` the marks are not
 read at all.
 
+### The recorded live run
+
+Run on December 29, 2026 on Free Edition with CLI 1.33.0, on `harvest-board`,
+with `cider-tally` as the app that must not move. The ids are placeholders. The
+broken builds were made on a local branch that was never pushed and has been
+deleted.
+
+| Step | Command                                            | Result                                                                                                              |
+| ---- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| 1    | `deploy:app harvest-board`, from a good commit     | Deployment `<good-id>` succeeded and became active.                                                                 |
+| 2    | `deploy:app harvest-board`, shared header broken   | Deployment `<broken-id>` succeeded and became active: the platform has no way to know the header is wrong.          |
+| 3    | `rollback:app harvest-board`                       | Marked the build of `<broken-id>` bad, then deployment `<rollback-id>` succeeded, a rollback of `<good-id>`.        |
+| 4    | `deploy:app harvest-board`, the broken build again | Refused with exit code 1. Nothing was uploaded and the history did not change.                                      |
+| 5    | `deploy:app harvest-board`, server exits at once   | Deployment `<failed-id>` failed ("App crashed at startup"). `<rollback-id>` stayed active and the app kept running. |
+| 6    | `rollback:app harvest-board`                       | Marked the build of `<failed-id>` bad and deployed nothing.                                                         |
+
+After step 3 the command printed:
+
+```
+Marked the build of deployment <broken-id> bad.
+harvest-board now runs the build of deployment <good-id>, commit <good-commit>.
+Warning: `main` is unchanged, and `deploy:app` builds from your checkout. Fix or revert the bad change in a pull request.
+```
+
+and `rollback:app harvest-board --list` showed:
+
+```
+ID             CREATED               COMMIT            BAD  STATE      ACTIVE  ROLLBACK OF
+<rollback-id>  2026-12-29T23:42:17Z  <good-commit>          SUCCEEDED  active  <good-id>
+<broken-id>    2026-12-29T23:41:10Z  <broken-commit>   bad  SUCCEEDED
+<good-id>      2026-12-29T22:35:45Z  <good-commit>          SUCCEEDED
+```
+
+The refusal at step 4:
+
+```
+Not deployed: this build of harvest-board is marked bad. It is the same as the build of deployment <broken-id>. Nothing was uploaded.
+Fix the app and deploy again, or ship this build anyway with `pnpm run deploy:app harvest-board --force`.
+```
+
+After step 6:
+
+```
+Marked the build of deployment <failed-id> bad.
+The newest deployment failed. harvest-board is still running the build of deployment <good-id>. Nothing was deployed.
+```
+
+What the run shows:
+
+- **The rollback deployment took about 20 seconds**, from its creation to the
+  platform reporting it succeeded, with no build.
+- **The other app did not move.** `cider-tally`'s active deployment id, that
+  deployment's update time and the app's own update time were read before step
+  1 and after steps 1, 2, 3, 5 and 6, and were the same every time.
+- **A deploy that fails leaves the previous deployment active**, for the one
+  kind of failure tried: a server that exits at startup. A failure during
+  install or build was not tried.
+- **A failed deployment keeps its build info.** `--list` showed the failed
+  deployment's commit, which is read from the `build-info.json` in its snapshot
+  folder.
+- **The marks file works as assumed.** The first commands ran with no marks
+  file, and the mark written at step 3 was read back at step 4.
+
+That the app was on the good build after step 3 rests on the platform's
+history and status. Nobody opened the app in a browser during the run.
+
 ### Limits
 
 - **How long snapshots are kept is not documented.** The docs say only that the
@@ -467,10 +529,12 @@ read at all.
   build with `mark:app <name> --good`.
 - **A rollback is a deploy.** On Free Edition it restarts the app's 24-hour
   clock.
-- **The guard only knows builds it can match by hash.** Rebuilding the same
-  checkout on the same machine gave an identical folder. Whether another machine
-  or CI gives the same bytes is not known; if not, the guard misses a bad build
-  made elsewhere.
+- **The guard only knows builds it can match by hash.** For one commit, the
+  build hash of each app was the same on macOS (arm64) and on GitHub Actions
+  (`ubuntu-latest`), both on Node 26.13.1, and the same again from a fresh
+  clone. The checks workflow prints each app's build hash so this can be
+  compared again. Another Node version or a changed dependency could still give
+  different bytes, and the guard misses a bad build it cannot match.
 - **Marks are one user's.** They sit in the deploying user's workspace folder
   and are not shared between users.
 - **Redeploying a snapshot folder is not documented** either way. It is observed
@@ -478,17 +542,17 @@ read at all.
 
 ### What has not been observed
 
-These are assumed by the commands and by the stand-in CLI in the tests, and
-have not been seen on a workspace:
+[The recorded live run](#the-recorded-live-run) covered a plain `rollback:app`,
+the guard, and a deploy that failed at startup. These have only run against the
+stand-in CLI in the tests, and have not been seen on a workspace:
 
-- That a deploy which fails leaves the previous deployment active. The rule for
-  a failed deploy depends on it.
-- That a failed deployment keeps a snapshot folder with a readable
-  `build-info.json`. Without it the mark on a failed build has no hash, and
-  `deploy:app` cannot refuse that build.
-- That the marks file is stored as a plain file, and that reading a missing one
-  is reported as missing.
-- `rollback:app`, `mark:app` and the guard themselves, run against a workspace.
+- `rollback:app` with `--to`, `--force` or `--no-mark`, and `mark:app`.
+- A rollback while the app is stopped, and a rollback deployment that fails.
+- A deploy that fails during install or build, not at startup: whether the
+  previous deployment stays active then.
+- `deploy:app` refusing the build of a failed deployment. Its mark and its
+  build info were both seen; the refusal itself was not run.
+- A damaged or unreadable `build-info.json`.
 
 ## Agent test tooling
 
