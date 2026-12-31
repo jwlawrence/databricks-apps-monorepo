@@ -1,5 +1,5 @@
 /**
- * Seam 3, the hermetic build: what a developer's shell has set reaches neither
+ * The hermetic build: what a developer's shell has set reaches neither
  * the app build task nor its output. It builds the real apps, in a temporary
  * copy of the repo with its own task cache.
  */
@@ -15,7 +15,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { listApps } from "../scripts/apps.ts";
-import { cleanEnv, copyRepo, git, run } from "./repo-copy.ts";
+import {
+  cleanEnv,
+  copyRepo,
+  dryRunTasks,
+  emptyDatabricksConfig,
+  git,
+  prependToPrebuild,
+  run,
+} from "./repo-copy.ts";
 
 const APPS = listApps(path.resolve(import.meta.dirname, ".."));
 const MINUTE = 60_000;
@@ -40,22 +48,14 @@ beforeAll(() => {
   const copy = copyRepo();
   root = copy.root;
   writeFileSync(path.join(root, "probe.mjs"), probe);
-  for (const app of APPS) {
-    const file = path.join(root, "apps", app, "package.json");
-    const manifest = JSON.parse(readFileSync(file, "utf8"));
-    manifest.scripts.prebuild = `node ../../probe.mjs && ${manifest.scripts.prebuild}`;
-    writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
-  }
-  git(root, "add", "--all");
-  git(root, "commit", "--quiet", "--message", "probe");
+  prependToPrebuild(root, APPS, "node ../../probe.mjs");
   return copy.remove;
 }, 10 * MINUTE);
 
 /** Runs the root `turbo` script in the copy, with `env` as the shell's. */
 function turbo(args: string[], env: Record<string, string> = {}): string {
   const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "hermetic-")));
-  const config = path.join(scratch, ".databrickscfg");
-  writeFileSync(config, "");
+  const config = emptyDatabricksConfig(scratch);
   try {
     const result = run(
       "pnpm",
@@ -75,13 +75,8 @@ function turbo(args: string[], env: Record<string, string> = {}): string {
 /** Each app's build hash, as the runner would key it in this shell. */
 function hashes(env: Record<string, string> = {}): Record<string, string> {
   const output = turbo(["run", "build", "--dry=json"], env);
-  const { tasks } = JSON.parse(output.slice(output.indexOf("{"))) as {
-    tasks: { taskId: string; command: string; hash: string }[];
-  };
   return Object.fromEntries(
-    tasks
-      .filter((task) => task.command !== "<NONEXISTENT>")
-      .map((task) => [task.taskId, task.hash]),
+    Object.entries(dryRunTasks(output)).map(([id, task]) => [id, task.hash]),
   );
 }
 

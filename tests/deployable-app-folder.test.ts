@@ -17,7 +17,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { listApps } from "../scripts/apps.ts";
-import { cleanEnv, copyRepo, git, run } from "./repo-copy.ts";
+import {
+  cleanEnv,
+  copyRepo,
+  emptyDatabricksConfig,
+  git,
+  run,
+} from "./repo-copy.ts";
 
 const repo = path.resolve(import.meta.dirname, "..");
 /** Apps under test: every app the scripts know. */
@@ -43,8 +49,7 @@ beforeAll(() => {
  */
 function buildApp(name: string) {
   const scratch = mkdtempSync(path.join(tmpdir(), "seam1-config-"));
-  const config = path.join(scratch, ".databrickscfg");
-  writeFileSync(config, "");
+  const config = emptyDatabricksConfig(scratch);
   try {
     return run(
       "pnpm",
@@ -240,7 +245,7 @@ describe.each(APPS)("the deployable app folder of %s", (app) => {
         const [bin, ...args] = command;
         const home = path.join(scratch, "home");
         mkdirSync(home, { recursive: true });
-        writeFileSync(path.join(home, ".databrickscfg"), "");
+        const config = emptyDatabricksConfig(home);
 
         const started = run(
           bin as string,
@@ -248,7 +253,7 @@ describe.each(APPS)("the deployable app folder of %s", (app) => {
           copy,
           cleanEnv({
             HOME: home,
-            DATABRICKS_CONFIG_FILE: path.join(home, ".databrickscfg"),
+            DATABRICKS_CONFIG_FILE: config,
           }),
         );
         expect(started.output).toContain("Databricks authentication failed");

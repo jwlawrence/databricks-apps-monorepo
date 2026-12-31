@@ -13,7 +13,15 @@
  * from this machine's pnpm store.
  */
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -105,6 +113,63 @@ export function copyFiles(root: string): void {
     if (!existsSync(source)) continue;
     cpSync(source, path.join(root, file), { verbatimSymlinks: true });
   }
+}
+
+/** A task of `turbo run <names> --dry=json`. */
+export interface Task {
+  hash: string;
+  /** The tasks that have to finish first, as `<project>#<task>`. */
+  dependencies: string[];
+}
+
+export type Tasks = Record<string, Task>;
+
+/**
+ * The tasks in the output of a `--dry=json` run, keyed `<project>#<task>`. A
+ * project without the script for a task is left out.
+ */
+export function dryRunTasks(output: string): Tasks {
+  // Whatever ran the runner may have printed ahead of the JSON.
+  const { tasks } = JSON.parse(output.slice(output.indexOf("{"))) as {
+    tasks: (Task & { taskId: string; command: string })[];
+  };
+  return Object.fromEntries(
+    tasks
+      .filter((task) => task.command !== "<NONEXISTENT>")
+      .map(({ taskId, hash, dependencies }) => [
+        taskId,
+        { hash, dependencies },
+      ]),
+  );
+}
+
+/**
+ * Writes an empty Databricks CLI config in `folder` and returns its path, so
+ * that a signed-in profile on this machine is not seen by what is run with it.
+ */
+export function emptyDatabricksConfig(folder: string): string {
+  const config = path.join(folder, ".databrickscfg");
+  writeFileSync(config, "");
+  return config;
+}
+
+/**
+ * Puts `command` ahead of the pre-build step of each of `apps` in the copy at
+ * `root`, and commits the copy.
+ */
+export function prependToPrebuild(
+  root: string,
+  apps: string[],
+  command: string,
+): void {
+  for (const app of apps) {
+    const file = path.join(root, "apps", app, "package.json");
+    const manifest = JSON.parse(readFileSync(file, "utf8"));
+    manifest.scripts.prebuild = `${command} && ${manifest.scripts.prebuild}`;
+    writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
+  }
+  git(root, "add", "--all");
+  git(root, "commit", "--quiet", "--message", "add to the pre-build step");
 }
 
 export function copyRepo(): { root: string; remove: () => void } {
