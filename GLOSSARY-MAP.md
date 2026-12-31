@@ -2,8 +2,8 @@
 
 ## Contexts
 
-- [Build and deploy](./scripts/GLOSSARY.md): how an app becomes a build, a
-  deployment and, when it goes wrong, a rollback
+- [Build and deploy](./scripts/GLOSSARY.md): how an app is checked and becomes
+  a build, a deployment and, when it goes wrong, a rollback
 
 The apps and shared packages have no glossary of their own yet.
 

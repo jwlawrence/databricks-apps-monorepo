@@ -76,11 +76,14 @@ flowchart LR
 | `.github/workflows`  | CI: `pnpm run check` on PRs and `main`.                               |
 | `scripts/`           | Behind `build:app`, `deploy:app`, `rollback:app`, `mark:app`, checks. |
 | `tests/`             | Tests of the folder, scripts, diff check and lint rule.               |
-| `docs/`              | The architecture doc, and notes for coding agents.                    |
+| `docs/`              | The architecture doc, decision records, and notes for coding agents.  |
+| `turbo.json`         | The tasks the checks run, and what each task's cache key covers.      |
 | `build/apps/<name>`  | The deployable app folders (generated, gitignored).                   |
 
-There is no task runner. Shared packages export TypeScript source, so they have
-no build step of their own; each app's build compiles them in.
+Shared packages export TypeScript source, so they have no build step of their
+own; each app's build compiles them in. A task runner (Turborepo) runs the type
+checks, tests and app builds and caches their results; see
+[The task cache](#the-task-cache).
 
 `@orchard/ui` exports `AppHeader` (prop: `title`), `SortableTable`
 ([props](#which-case-held-for-the-shared-table)) and `theme.css`, which an app
@@ -142,7 +145,9 @@ everything.
 `build/apps/<name>`. It needs no Databricks credentials and builds no other app.
 
 The checks need the npm registry: one test installs the folder outside the repo.
-That test run also empties `build/apps`.
+The tests that build the real apps work in a temporary copy of the repo, so they
+leave the checkout and `build/apps` alone. The copy's packages are installed
+from this machine's pnpm store.
 
 To build one app and deploy it (needs a signed-in Databricks CLI):
 
@@ -174,10 +179,12 @@ at a time. No observation of a page served locally was recorded
 | Command                                      | What it does                                                                                |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | `pnpm run check`                             | **The pre-merge checks**: lint, typecheck, test, build:apps.                                |
-| `pnpm lint`                                  | `biome ci` (lint and format, no writes).                                                    |
-| `pnpm typecheck`                             | `tsc --noEmit` on the root and every package.                                               |
-| `pnpm test`                                  | The test suite (Vitest, `*.test.ts(x)`).                                                    |
-| `pnpm build:apps`                            | Production build of every app.                                                              |
+| `pnpm lint`                                  | `biome ci` (lint and format, no writes). Never cached.                                      |
+| `pnpm typecheck`                             | `tsc --noEmit` on the root and every package. Cached.                                       |
+| `pnpm test`                                  | The test suite (Vitest, `*.test.ts(x)`). Cached.                                            |
+| `pnpm build:apps`                            | Production build of every app. Cached.                                                      |
+| `pnpm run check:affected`                    | The cached stages, for only the tasks that differ from `main`. Not part of `check`.         |
+| `pnpm run turbo run <task>`                  | Run one task through the task runner, for example with `--force`.                           |
 | `pnpm format`                                | Apply Biome's safe fixes.                                                                   |
 | `pnpm run check:agent-diff <base-ref> <app>` | Judge an agent's diff (see [Agent test tooling](#agent-test-tooling)). Not part of `check`. |
 
@@ -185,7 +192,91 @@ The pre-commit hook (lefthook) runs Biome on staged files and re-stages what it
 fixes.
 
 Every app must define `build` and `typecheck` scripts, and every shared package
-a `typecheck` script; the checks fail otherwise.
+a `typecheck` script; the checks fail otherwise. A project with no `test` script
+has no test task, and nothing fails.
+
+### The task cache
+
+`typecheck`, `test` and `build:apps` run their work as tasks through Turborepo.
+`turbo.json` lists the tasks. A task whose inputs are unchanged is not run: its
+result is restored from `.turbo/cache` (gitignored) and its old output is
+printed again. Each stage ends with a line such as `Cached: 5 cached, 5 total`.
+On an unchanged checkout a second `pnpm run check` restores all 13 tasks.
+
+| Task              | Where                | What it runs                                                 |
+| ----------------- | -------------------- | ------------------------------------------------------------ |
+| `typecheck`       | Each app and package | The project's type check.                                    |
+| `test`            | Each app and package | The project's own tests.                                     |
+| `build`           | Each app             | The app's production build.                                  |
+| `typecheck:root`  | Root                 | `tsc --noEmit` on the root files, `scripts/` and `tests/`.   |
+| `test:scripts`    | Root                 | Every test in `tests/` not named `*app-folder.test.ts`.      |
+| `test:app-folder` | Root                 | `tests/*app-folder.test.ts`: the tests that build real apps. |
+
+What a task's cache key covers:
+
+- An app's or package's tasks: its own files, except ignored ones and the
+  Markdown at its root, and the same files of the shared packages it depends
+  on. So an edit to `packages/data` runs both apps' tasks again, and an edit to
+  one app runs only that app's tasks and `test:app-folder`.
+- The root tasks: the files listed for each in `turbo.json`.
+- Every task: the lockfile, `tsconfig.base.json` and the Node version.
+- `build`: also the build mode, which is always production, and the app's
+  `.env` files.
+
+A task is passed only the environment variables `turbo.json` declares for it.
+The build is declared none that would make an app's pre-build step contact a
+Databricks workspace, so a build is the same on every machine. Types generated
+from a workspace are a development step (`pnpm run typegen` in an app); an app
+that needs them at build time must commit them.
+
+`build:app` itself is never cached. On every run it reads the git state, writes
+the deployable app folder and stamps the build info. Only the app's inner build
+comes from the cache, the same entry `check` uses, and the build hash is the
+same whether that build ran or was restored.
+
+Rules that keep a cache hit from being a stale result:
+
+- Call the task runner only as `pnpm run turbo`. That script puts the Node
+  version in every key and turns telemetry off; a bare `turbo` does neither.
+- A new file that a root test reads has to be added to that task's `inputs` in
+  `turbo.json`.
+- A test file belongs in `tests/`, an app or a package. Anywhere else no task
+  runs it, and a test fails to say so.
+- Name a test that builds the real apps `tests/<name>app-folder.test.ts`.
+
+To run a task whatever the cache holds, add `--force`, as in
+`pnpm run turbo run test:app-folder --force`. To empty the cache, delete
+`.turbo/cache`.
+
+`pnpm run check:affected` runs the same tasks as the last three stages of
+`check`, but only those whose inputs differ between `main` and the checkout. It
+is a faster local run and not a replacement: `check`, and CI, run every task and
+rely on the cache ([why](docs/adr/0001-ci-relies-on-the-task-cache.md)).
+
+In CI the workflow restores `.turbo/cache` before the checks and saves it after
+them, one entry for each commit. A pull request restores its own latest entry,
+or `main`'s when it has none. On a push to `main` the `test:app-folder` task is
+forced, because it installs a built app from the public registry and so can
+break with no change in the repo. None of this has run on GitHub yet
+([what was not observed](#not-observed)).
+
+Limits:
+
+- The AppKit CLI loads an app's `.env` by itself. A workspace variable written
+  there, such as a warehouse id, still reaches the pre-build step, so on that
+  machine a build can contact the workspace. The file is in the build's key, so
+  the result is not restored for a different `.env`.
+- Proxy and registry variables (`HTTPS_PROXY`, `npm_config_registry` and the
+  like) are not passed to tasks. Behind a proxy the `test:app-folder` task
+  needs them declared in `turbo.json`.
+- Only the Markdown at a project's root is left out of the keys. Markdown
+  deeper in an app or package runs its tasks again, because Tailwind reads
+  class names from it under `client/` and `packages/ui/src/`.
+- A shared package's tests run with Vitest's defaults. The root
+  `vitest.config.ts`, with its longer timeout, applies to `tests/` only.
+- A test run that is interrupted can leave a `repo-copy-*` folder in the
+  system's temporary directory.
+- Nothing prunes the CI cache. GitHub removes old entries by its own limits.
 
 ### The lint rule against other UI libraries
 
@@ -1232,11 +1323,11 @@ production readiness. None of the following was tested:
   directly.
 - A visual design. The pages are near-empty on purpose.
 - More than two apps.
-- **Which apps a shared change affects, at scale.** The POC uses a plain pnpm
-  workspace with no task runner, so it does not answer "which apps does a shared
-  change affect, and which should CI rebuild or redeploy". Affected-package
-  filtering from a tool such as Turborepo or Nx is the likely answer in a larger
-  repo and was left untested.
+- **Which apps a shared change affects, at scale.** The task runner now answers
+  which checks a change needs, for two apps: a task runs again only when its
+  inputs changed ([The task cache](#the-task-cache)). Which apps to redeploy
+  after a shared change is still a person's call, and nothing here was tried on
+  a larger repo.
 - The shared table on screen. The order it sorts rows into is unit tested
   (`packages/ui/src/sort-rows.test.ts`, added after the code review, although the
   spec left sorting tests out). Its rendering and clicking a heading are not
@@ -1250,6 +1341,12 @@ claimed here:
 - That app 1 starts locally and serves its page (ticket #4).
 - That clicking a column heading in app 1 sorts the table (ticket #6). The sort
   order itself has a unit test, `packages/ui/src/sort-rows.test.ts`.
+
+The task cache in CI has not run on GitHub either. Locally, the checks pass with
+the variables a runner sets (`GITHUB_ACTIONS` and `CI`), and a second run
+restores every task. Not yet seen: a run saving the cache, a later run restoring
+it, a pull request reading only its own entries and `main`'s, the forced test on
+a push to `main`, and how long a run takes with and without a restored cache.
 
 ## Cut order and what was not done
 
