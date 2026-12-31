@@ -4,7 +4,7 @@
 >
 > **Coming back after a while?** Read the [Architecture changelog](#architecture-changelog) first.
 
-_Last updated: 2026-12-31, spec: issue #29_
+_Last updated: 2026-12-31, PR #37_
 
 The terms used here (build, task, task cache, deployment, snapshot folder,
 origin, mark) are defined in [scripts/GLOSSARY.md](../scripts/GLOSSARY.md). What was observed on
@@ -288,7 +288,7 @@ What the architecture depends on and does not control:
 
 Newest first. One line per PR that changed the architecture: what changed and why, with links to the PR and any ADR.
 
-- 2026-12-31: Task runner and task cache. Type checks, tests and app builds now run as Turborepo tasks, restored from a local task cache when their inputs are unchanged; `build:app` gets its inner build the same way and is itself never cached. CI keeps the cache in the Actions cache and still runs every task. The tests that build real apps moved to a temporary copy of the repo. Build hashes are unchanged. Spec: issue #29, [ADR 0001](adr/0001-ci-relies-on-the-task-cache.md). PR: to be filled in when it opens.
+- 2026-12-31: Task runner and task cache. Type checks, tests and app builds now run as Turborepo tasks, restored from a local task cache when their inputs are unchanged; `build:app` gets its inner build the same way and is itself never cached. CI keeps the cache in the Actions cache and still runs every task. The tests that build real apps moved to a temporary copy of the repo. Build hashes are unchanged. Spec: issue #29, [ADR 0001](adr/0001-ci-relies-on-the-task-cache.md). PR #37.
 - 2026-12-29: External review. Added the Codex review workflow: each pull request is reviewed by an OpenAI model, which reads the checkout read-only and posts a PR comment. A new external service and a new secret, `OPENAI_API_KEY`. PR #28.
 - 2026-12-29: Per-app rollback. Added `rollback:app`, `mark:app` and the guard in `deploy:app`; builds now carry build info; marks are new state, kept in one workspace file for each app; rollback depends on the platform's snapshot folders. Recovering one app from a bad shared change no longer needs a rebuild. PR #28, spec: issue #18.
 - 2026-12-27: Initial architecture, written down with the change above: a pnpm monorepo of AppKit apps and shared packages, each app built into its own deployable app folder and deployed as its own Databricks App. Spec: issue #1 (PR #16).
