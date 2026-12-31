@@ -12,7 +12,20 @@ import { changed, copyRepo } from "./task-selection/harness.ts";
 const checkout = path.resolve(import.meta.dirname, "..");
 const APPS = listApps(checkout);
 const builds = APPS.map((app) => `${app}#build`).sort();
-const names = ["build", "typecheck"];
+/** Every task the runner is configured with, so ones added later count too. */
+const names: string[] = [
+  ...new Set(
+    Object.keys(
+      // turbo.json has whole-line comments only.
+      JSON.parse(
+        readFileSync(path.join(checkout, "turbo.json"), "utf8").replace(
+          /^\s*\/\/.*$/gm,
+          "",
+        ),
+      ).tasks,
+    ).map((task) => task.replace(/^.*#/, "")),
+  ),
+].filter((task) => task !== "transit");
 
 let repo: ReturnType<typeof copyRepo>;
 beforeEach(() => {
@@ -20,7 +33,7 @@ beforeEach(() => {
 });
 afterEach(() => repo.cleanup());
 
-/** Every task's hash, so that "every task" also covers ones added later. */
+/** Every task's hash. */
 const all = (env: Record<string, string> = {}) => repo.tasks(names, env);
 
 /** The hashes the root `turbo` script gives, run as a developer would run it. */
