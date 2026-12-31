@@ -31,7 +31,7 @@ export function cleanEnv(
   const env = Object.fromEntries(
     Object.entries(process.env).filter(
       ([key]) =>
-        !/^(npm_|pnpm_|GIT_|TURBO_(?!TELEMETRY_)|DATABRICKS_|NODE_ENV$|INIT_CWD$)/i.test(
+        !/^(npm_|pnpm_|GIT_|TURBO_(?!TELEMETRY_)|DATABRICKS_|NODE_ENV$|INIT_CWD$|GITHUB_ACTIONS$)/i.test(
           key,
         ),
     ),
