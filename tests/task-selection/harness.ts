@@ -49,55 +49,53 @@ export function copyRepo() {
   const root = path.join(temp, "repo");
   copyFiles(root);
 
-  /**
-   * The tasks `turbo run <names>` would run, keyed `<project>#<task>`. A
-   * project without the script for a task is left out. The run gets `env` and
-   * a `PATH`, so nothing else set on this machine or in CI changes a hash.
-   */
-  function tasks(
-    names: string[],
-    env: Record<string, string> = {},
-    flags: string[] = [],
-  ): Tasks {
-    const run = spawnSync(turbo, ["run", ...names, ...flags, "--dry=json"], {
-      cwd: root,
-      encoding: "utf8",
-      env: {
-        PATH: process.env.PATH,
-        // Where the runner keeps its own settings.
-        HOME: temp,
-        XDG_CONFIG_HOME: temp,
-        XDG_CACHE_HOME: temp,
-        XDG_DATA_HOME: temp,
-        TURBO_TELEMETRY_DISABLED: "1",
-        ...env,
-      },
-    });
-    if (run.status !== 0) {
-      throw new Error(`turbo failed:\n${run.stdout}${run.stderr}`);
-    }
-    const dry = JSON.parse(run.stdout) as {
-      tasks: (Task & { taskId: string; command: string })[];
-    };
-    return Object.fromEntries(
-      dry.tasks
-        .filter((task) => task.command !== "<NONEXISTENT>")
-        .map(({ taskId, hash, dependencies }) => [
-          taskId,
-          { hash, dependencies },
-        ]),
-    );
-  }
-
   return {
     root,
-    tasks,
     /** Replaces a file of the copy, or makes it. */
     edit(file: string, change: (text: string) => string) {
       const target = path.join(root, file);
       const text = existsSync(target) ? readFileSync(target, "utf8") : "";
       mkdirSync(path.dirname(target), { recursive: true });
       writeFileSync(target, change(text));
+    },
+    /**
+     * The tasks `turbo run <names>` would run, keyed `<project>#<task>`. A
+     * project without the script for a task is left out. The run gets `env` and
+     * a `PATH`, so nothing else set on this machine or in CI changes a hash.
+     */
+    tasks(
+      names: string[],
+      env: Record<string, string> = {},
+      flags: string[] = [],
+    ): Tasks {
+      const run = spawnSync(turbo, ["run", ...names, ...flags, "--dry=json"], {
+        cwd: root,
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH,
+          // Where the runner keeps its own settings.
+          HOME: temp,
+          XDG_CONFIG_HOME: temp,
+          XDG_CACHE_HOME: temp,
+          XDG_DATA_HOME: temp,
+          TURBO_TELEMETRY_DISABLED: "1",
+          ...env,
+        },
+      });
+      if (run.status !== 0) {
+        throw new Error(`turbo failed:\n${run.stdout}${run.stderr}`);
+      }
+      const { tasks } = JSON.parse(run.stdout) as {
+        tasks: (Task & { taskId: string; command: string })[];
+      };
+      return Object.fromEntries(
+        tasks
+          .filter((task) => task.command !== "<NONEXISTENT>")
+          .map(({ taskId, hash, dependencies }) => [
+            taskId,
+            { hash, dependencies },
+          ]),
+      );
     },
     /** Commits the copy to `main` and starts a branch off it. */
     branch() {
@@ -108,7 +106,7 @@ export function copyRepo() {
     },
     /** What `--affected` selects for the branch's changes, sorted. */
     affected(names: string[]): string[] {
-      return Object.keys(tasks(names, {}, ["--affected"])).sort();
+      return Object.keys(this.tasks(names, {}, ["--affected"])).sort();
     },
     cleanup: () => rmSync(temp, { recursive: true, force: true }),
   };

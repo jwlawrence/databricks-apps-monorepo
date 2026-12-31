@@ -3,9 +3,6 @@
   // Set explicitly: unset, a git worktree shares the main checkout's cache.
   "cacheDir": ".turbo/cache",
   "noUpdateNotifier": true,
-  // For `check:affected`: select each task by its own inputs, not by package.
-  // Without it a change to an app skips the root task that builds every app.
-  "futureFlags": { "affectedUsingTaskInputs": true },
   // biome.json turns off the `turborepo` lint domain, which Biome switches on
   // by itself when `turbo` is a dependency: lint is as it was without it.
   "tasks": {
@@ -88,5 +85,8 @@
       "passThroughEnv": ["pnpm_config_store_dir"],
       "outputs": []
     }
-  }
+  },
+  // For `check:affected`: select each task by its own inputs, not by package.
+  // Without it a change to an app skips the root task that builds every app.
+  "futureFlags": { "affectedUsingTaskInputs": true }
 }
