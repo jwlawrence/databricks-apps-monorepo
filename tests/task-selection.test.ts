@@ -209,6 +209,12 @@ describe("which tasks an edit selects, with the tests split", () => {
     expect(editing("vitest.config.ts")).toContain(FOLDER);
   });
 
+  // The app's build reads its .env files. The copy the app folder test builds
+  // in leaves ignored files out, so they are nothing to that test.
+  test("an app's .env selects its build and not the app folder test", () => {
+    expect(editing("apps/cider-tally/.env")).toEqual(["cider-tally#build"]);
+  });
+
   // The root tasks list their own inputs, which turns off the runner's habit of
   // leaving ignored files out. A check writes these after it has hashed.
   test("files that installing and building leave behind select nothing", () => {
@@ -218,7 +224,6 @@ describe("which tasks an edit selects, with the tests split", () => {
           "apps/cider-tally/dist/server.js",
           "apps/cider-tally/client/dist/index.html",
           "apps/cider-tally/node_modules/.vite/results.json",
-          "apps/cider-tally/.env",
           "apps/cider-tally/tsconfig.tsbuildinfo",
           "packages/ui/node_modules/.vite/results.json",
           ".turbo/turbo-test.log",

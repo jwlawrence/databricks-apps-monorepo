@@ -8,7 +8,7 @@
     "dev": "NODE_ENV=development tsx watch --tsconfig ./tsconfig.server.json --env-file-if-exists=./.env ./server/server.ts",
     "build:client": "tsc -b tsconfig.client.json && vite build --config client/vite.config.ts",
     "build:server": "tsc -b tsconfig.server.json && tsdown -c tsdown.server.config.ts",
-    "build": "pnpm run build:server && pnpm run build:client",
+    "build": "export NODE_ENV=production && pnpm run build:server && pnpm run build:client",
     "typecheck": "tsc -b tsconfig.server.json && tsc -b tsconfig.client.json",
     "lint:ast-grep": "appkit lint",
     "test": "vitest run",

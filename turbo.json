@@ -3,6 +3,15 @@
   // Set explicitly: unset, a git worktree shares the main checkout's cache.
   "cacheDir": ".turbo/cache",
   "noUpdateNotifier": true,
+  // In every task's key. The lockfile is here as well as in turbo's own reading
+  // of each project's dependencies, which misses other changes to it.
+  "globalDependencies": ["pnpm-lock.yaml", "tsconfig.base.json"],
+  // A task is passed only what is declared for it, and each declared variable
+  // is in its key. TASK_NODE_VERSION is the version of the Node that runs the
+  // tasks, set by the root `turbo` script: call the runner through that script.
+  // The negation stops the runner passing Vite's prefix to apps on its own.
+  "envMode": "strict",
+  "globalEnv": ["TASK_NODE_VERSION", "!VITE_*"],
   // biome.json turns off the `turborepo` lint domain, which Biome switches on
   // by itself when `turbo` is a dependency: lint is as it was without it.
   "tasks": {
@@ -16,8 +25,18 @@
       "dependsOn": ["transit"],
       "outputs": []
     },
+    // Hermetic: no variable that would make an app's pre-build step contact a
+    // workspace (DATABRICKS_WAREHOUSE_ID, the serving endpoint settings) is
+    // declared. So types from a workspace are a development step (`pnpm run
+    // typegen` in an app), and an app that needs them at build time must commit
+    // them. NODE_ENV keys the build mode; each app's `build` script sets it to
+    // production, whatever the shell says.
     "build": {
       "dependsOn": ["transit"],
+      "env": ["NODE_ENV"],
+      // The .env files are ignored by git, and the pre-build step and Vite
+      // read them.
+      "inputs": ["$TURBO_DEFAULT$", ".env*", "client/.env*"],
       "outputs": ["dist/**", "client/dist/**"]
     },
     // An app's tests use its own Vitest configuration, a package's the root's.
