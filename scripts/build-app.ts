@@ -4,10 +4,15 @@
  * output with the shared packages compiled in, a manifest of what the platform
  * has to install, and `build-info.json`, which says which build it is. It
  * builds no other app and needs no credentials.
+ *
+ * The app's own build goes through the task runner, which restores it from the
+ * task cache when its inputs are unchanged. Everything else here is done on
+ * every run.
  */
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -50,15 +55,34 @@ if (!command.test(appYaml)) {
 // Read before the build, so that nothing it writes counts as a change.
 const state = gitState(repo);
 
-const build = spawnSync("pnpm", ["run", "build"], {
-  cwd: app,
-  stdio: "inherit",
-  env: { ...process.env, NODE_ENV: "production" },
-});
+const outputs = ["dist", "client/dist"];
+
+// The task is the one the `check` command runs, so the two share a cache entry:
+// the root `turbo` script (which keys the Node version) and, below, a
+// production NODE_ENV. A repo with no task runner, such as one made up by a
+// test, has the app's build run in its folder.
+const hasTaskRunner = existsSync(path.join(repo, "turbo.json"));
+if (hasTaskRunner) {
+  // A cache hit writes its files and deletes no others.
+  for (const output of outputs) {
+    rmSync(path.join(app, output), { recursive: true, force: true });
+  }
+}
+const build = spawnSync(
+  "pnpm",
+  hasTaskRunner
+    ? ["run", "turbo", "run", "build", `--filter=./apps/${name}`]
+    : ["run", "build"],
+  {
+    cwd: hasTaskRunner ? repo : app,
+    stdio: "inherit",
+    env: { ...process.env, NODE_ENV: "production" },
+  },
+);
 if (build.status !== 0) fail(`The build of ${name} failed.`);
 
 mkdirSync(folder, { recursive: true });
-for (const output of ["dist", "client/dist"]) {
+for (const output of outputs) {
   cpSync(path.join(app, output), path.join(folder, output), {
     recursive: true,
   });

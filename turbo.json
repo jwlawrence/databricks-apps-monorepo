@@ -1,0 +1,135 @@
+{
+  "$schema": "./node_modules/turbo/schema.json",
+  // Set explicitly: unset, a git worktree shares the main checkout's cache.
+  "cacheDir": ".turbo/cache",
+  "noUpdateNotifier": true,
+  // In every task's key. The lockfile is here as well as in turbo's own reading
+  // of each project's dependencies, which misses other changes to it.
+  "globalDependencies": ["pnpm-lock.yaml", "tsconfig.base.json"],
+  // A task is passed only what is declared for it, and each declared variable
+  // is in its key. TASK_NODE_VERSION is the version of the Node that runs the
+  // tasks, set by the root `turbo` script: call the runner through that script.
+  // The negation stops the runner passing Vite's prefix to apps on its own.
+  "envMode": "strict",
+  "globalEnv": ["TASK_NODE_VERSION", "!VITE_*"],
+  // biome.json turns off the `turborepo` lint domain, which Biome switches on
+  // by itself when `turbo` is a dependency: lint is as it was without it.
+  "tasks": {
+    // Documentation is in no project's key: each leaves out the Markdown at the
+    // project's root (`!*.md`), `transit` too, or a README would still reach
+    // every task through it. Markdown deeper down stays in: Tailwind reads
+    // class names out of it under `client/` and `packages/ui/src/`, so there it
+    // changes the built CSS.
+    // No package has a `transit` script. The task only carries a change in a
+    // package to the tasks of the projects that depend on it, so they need no
+    // build of it and still run in parallel.
+    "transit": {
+      "dependsOn": ["^transit"],
+      "inputs": ["$TURBO_DEFAULT$", "!*.md"]
+    },
+    "typecheck": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "!*.md"],
+      "outputs": []
+    },
+    // Hermetic: no variable that would make an app's pre-build step contact a
+    // workspace (DATABRICKS_WAREHOUSE_ID, the serving endpoint settings) is
+    // declared. So types from a workspace are a development step (`pnpm run
+    // typegen` in an app), and an app that needs them at build time must commit
+    // them. NODE_ENV keys the build mode; each app's `build` script sets it to
+    // production, whatever the shell says.
+    "build": {
+      "dependsOn": ["transit"],
+      "env": ["NODE_ENV"],
+      // The .env files are ignored by git, and the pre-build step and Vite
+      // read them.
+      "inputs": ["$TURBO_DEFAULT$", "!*.md", ".env*", "client/.env*"],
+      "outputs": ["dist/**", "client/dist/**"]
+    },
+    // Vitest takes its configuration from the project's own folder or not at
+    // all, so the root vitest.config.ts is in no project's key.
+    "test": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "!*.md"],
+      "outputs": []
+    },
+    // The root tasks below are scripts of the root package.json. Listing
+    // `inputs` alone turns off the leaving out of ignored files, so a glob over
+    // whole folders has to leave them out itself.
+    "//#typecheck:root": {
+      // What the root tsconfig.json includes.
+      "inputs": [
+        "*.ts",
+        "scripts/**/*.ts",
+        "tests/**/*.ts",
+        "tsconfig.json",
+        "tsconfig.base.json"
+      ],
+      "outputs": []
+    },
+    // The tests of the build and deploy scripts: every file in tests/ that is
+    // not named `*app-folder.test.ts`. Some of them copy the whole repo, app
+    // and package source included, but no assertion depends on what the source
+    // holds, so it is left out on purpose: an edit to it leaves these cached.
+    // The .gitignore files are in, as they decide what such a copy holds.
+    "//#test:scripts": {
+      "inputs": [
+        "scripts/**",
+        "!scripts/**/*.md",
+        "tests/**",
+        "!{scripts,tests}/**/.DS_Store",
+        "!tests/**/*app-folder.test.ts",
+        // A test file put at the root, for the case that refuses one there.
+        "*.ts",
+        "package.json",
+        "turbo.json",
+        "tsconfig.json",
+        "vitest.config.ts",
+        "biome.json",
+        ".gitignore",
+        "pnpm-workspace.yaml",
+        "apps/*/package.json",
+        "apps/*/.gitignore",
+        "packages/*/package.json",
+        "packages/*/.gitignore"
+      ],
+      "outputs": []
+    },
+    // The tests that build the real apps: tests/*app-folder.test.ts.
+    "//#test:app-folder": {
+      "inputs": [
+        "apps/**",
+        "packages/**",
+        // What the .gitignore files of the repo and the apps leave out.
+        "!{apps,packages}/**/node_modules/**",
+        "!{apps,packages}/**/{dist,build,.databricks,.turbo}/**",
+        "!apps/**/{.smoke-test,test-results,playwright-report}/**",
+        "!apps/*/shared/appkit-types/serving.d.ts",
+        "!{apps,packages}/**/.env*",
+        "!{apps,packages}/**/{*.tsbuildinfo,.DS_Store}",
+        // Documentation: see the top of `tasks`.
+        "!{apps,packages}/*/*.md",
+        "scripts/**",
+        "!scripts/**/*.md",
+        "tests/**/*app-folder.test.ts",
+        "tests/repo-copy.ts",
+        "package.json",
+        "turbo.json",
+        "vitest.config.ts",
+        "tsconfig.json",
+        "tsconfig.base.json",
+        // Run by `prepare` when the copy is installed.
+        "lefthook.yml",
+        ".gitignore",
+        "pnpm-workspace.yaml"
+      ],
+      // The copy's install asks pnpm where the store is. Strict mode already
+      // passes PNPM_HOME, XDG_DATA_HOME and HOME, but not this override.
+      "passThroughEnv": ["pnpm_config_store_dir"],
+      "outputs": []
+    }
+  },
+  // For `check:affected`: select each task by its own inputs, not by package.
+  // Without it a change to an app skips the root task that builds every app.
+  "futureFlags": { "affectedUsingTaskInputs": true }
+}

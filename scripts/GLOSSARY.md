@@ -27,6 +27,23 @@ The record a build carries of its commit, whether the working tree was dirty,
 its build hash and its build time.
 _Avoid_: metadata, manifest
 
+### Checks
+
+**Task**:
+One unit of the checks that can be skipped by itself: one project's type check,
+tests or build, or one of the root's.
+_Avoid_: job, step, target
+
+**Task cache**:
+The stored results of tasks, each kept under a key made from everything the
+task reads.
+_Avoid_: build cache, artifact cache
+
+**Cache hit**:
+A task that was not run because the task cache held a result for its key, which
+was restored instead.
+_Avoid_: skip, no-op
+
 ### Deployments
 
 **Deployment**:

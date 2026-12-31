@@ -32,13 +32,52 @@ jobs:
           node-version: 26.13.1
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The task cache, restored here and saved in the last step. An entry
+      # cannot be rewritten, so the key names the commit (on a PR, its merge
+      # with the base branch) and each saves one. `restore-keys` takes the
+      # newest entry by prefix: the platform looks in the run's own scope first
+      # and on `main` after that, so a PR restores its own earlier run before
+      # `main`'s. An entry saved by a PR belongs to that PR alone: neither
+      # `main` nor another PR reads it. Which task is restored is the runner's
+      # decision, from its own hashes, not this key.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: task-cache
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-
+      # On `main` only: this test installs a built app from the public
+      # registry, so it is run even when nothing it reads changed, to notice
+      # breakage upstream. On its own, because `--force` applies to every task
+      # named; `check` then restores the result.
+      - name: Force the deployable-app-folder test
+        if: github.event_name == 'push'
+        run: pnpm run turbo run test:app-folder --force
       - run: pnpm run check
       # Printed to compare with a build of the same commit made elsewhere: the
-      # guard in `deploy:app` matches builds by this hash.
+      # guard in `deploy:app` matches builds by this hash. `build:app` restores
+      # the inner build that `check` made; its output is left in the log, which
+      # shows that.
       - name: Build hashes
         run: |
           for app in apps/*/; do
+            pnpm --silent run build:app "$(basename "$app")"
+          done
+          for app in apps/*/; do
             name=$(basename "$app")
-            pnpm --silent run build:app "$name" > /dev/null
             echo "$name $(jq -r .buildHash "build/apps/$name/build-info.json")"
           done
+      # Saved after a failed run too, so that the fix-up commit restores the
+      # tasks that passed: the runner caches no task that failed. A cancelled
+      # run saves nothing, and neither does a re-run of a commit that already
+      # has an entry (`cache-hit`), so a task that only passed on the re-run is
+      # not kept. A fork's PR may be refused the save, which does not fail the
+      # run.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: >-
+          ${{ !cancelled()
+          && steps.task-cache.outputs.cache-primary-key != ''
+          && steps.task-cache.outputs.cache-hit != 'true' }}
+        with:
+          path: .turbo/cache
+          key: ${{ steps.task-cache.outputs.cache-primary-key }}
