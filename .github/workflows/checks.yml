@@ -32,13 +32,38 @@ jobs:
           node-version: 26.13.1
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The task cache. An entry cannot be rewritten, so the key names the
+      # commit and each run saves its own, if it passes. `restore-keys` then
+      # takes the newest entry by prefix: the platform looks in the run's own
+      # scope first and on `main` after that, so a PR restores its own earlier
+      # run before `main`'s. An entry saved by a PR belongs to that PR alone:
+      # neither `main` nor another PR reads it. A fork's PR may be refused the
+      # save, which does not fail the run. A re-run of a commit that already
+      # has an entry saves none. Which task is restored is the runner's
+      # decision, from its own hashes, not this key.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-
+      # On `main` only: this test installs a built app from the public
+      # registry, so it is run even when nothing it reads changed, to notice
+      # breakage upstream. On its own, because `--force` applies to every task
+      # named; `check` then restores the result.
+      - name: Force the deployable-app-folder test
+        if: github.event_name == 'push'
+        run: pnpm run turbo run test:app-folder --force
       - run: pnpm run check
       # Printed to compare with a build of the same commit made elsewhere: the
-      # guard in `deploy:app` matches builds by this hash.
+      # guard in `deploy:app` matches builds by this hash. `build:app` restores
+      # the inner build that `check` made; its output is left in the log, which
+      # shows that.
       - name: Build hashes
         run: |
           for app in apps/*/; do
+            pnpm --silent run build:app "$(basename "$app")"
+          done
+          for app in apps/*/; do
             name=$(basename "$app")
-            pnpm --silent run build:app "$name" > /dev/null
             echo "$name $(jq -r .buildHash "build/apps/$name/build-info.json")"
           done
