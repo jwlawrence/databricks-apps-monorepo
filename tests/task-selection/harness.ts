@@ -14,7 +14,6 @@
  */
 import { spawnSync } from "node:child_process";
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -25,6 +24,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { copyFiles } from "../repo-copy.ts";
 
 const checkout = path.resolve(import.meta.dirname, "..", "..");
 const turbo = path.join(checkout, "node_modules", ".bin", "turbo");
@@ -37,28 +37,12 @@ export interface Task {
 
 export type Tasks = Record<string, Task>;
 
-/** The files of the checkout that git does not ignore, committed or not. */
-function files(): string[] {
-  const list = spawnSync(
-    "git",
-    ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-    { cwd: checkout, encoding: "utf8" },
-  );
-  if (list.status !== 0) throw new Error(list.stderr);
-  return list.stdout
-    .split("\0")
-    .filter((file) => file && existsSync(path.join(checkout, file)));
-}
-
 export function copyRepo() {
   const temp = realpathSync(
     mkdtempSync(path.join(tmpdir(), "task-selection-")),
   );
   const root = path.join(temp, "repo");
-  for (const file of files()) {
-    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-    cpSync(path.join(checkout, file), path.join(root, file));
-  }
+  copyFiles(root);
 
   return {
     root,
