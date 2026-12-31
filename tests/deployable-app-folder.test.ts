@@ -1,8 +1,8 @@
 /**
  * Seam 1: the deployable app folder that `pnpm run build:app <name>` writes.
  * Everything here observes the command and the folder, not the build script.
+ * The apps are built in a temporary copy of the repo, never in the checkout.
  */
-import { spawnSync } from "node:child_process";
 import {
   cpSync,
   mkdirSync,
@@ -17,46 +17,25 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { listApps } from "../scripts/apps.ts";
+import { cleanEnv, copyRepo, git, run } from "./repo-copy.ts";
 
 const repo = path.resolve(import.meta.dirname, "..");
 /** Apps under test: every app the scripts know. */
 const APPS = listApps(repo);
-const theme = path.join(repo, "packages/ui/src/theme.css");
-const outputRoot = path.join(repo, "build", "apps");
 const MINUTE = 60_000;
 
-/**
- * The caller's environment without what would tie a child process to this repo
- * or to a Databricks workspace.
- */
-function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([key]) => !/^(npm_|pnpm_|DATABRICKS_|NODE_ENV$|INIT_CWD$)/i.test(key),
-    ),
-  );
-  return { ...env, ...extra };
-}
+/** The copy of the repo that the real apps are built in, and two places in it. */
+let copyRoot: string;
+let theme: string;
+let outputRoot: string;
 
-function run(
-  command: string,
-  args: string[],
-  cwd: string,
-  env = cleanEnv(),
-): { status: number | null; output: string } {
-  const result = spawnSync(command, args, {
-    cwd,
-    env,
-    encoding: "utf8",
-    timeout: 8 * MINUTE,
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  const failure = result.error ? `\n${result.error.message}` : "";
-  return {
-    status: result.status,
-    output: `${result.stdout}${result.stderr}${failure}`,
-  };
-}
+beforeAll(() => {
+  const copy = copyRepo();
+  copyRoot = copy.root;
+  theme = path.join(copyRoot, "packages/ui/src/theme.css");
+  outputRoot = path.join(copyRoot, "build", "apps");
+  return copy.remove;
+}, 10 * MINUTE);
 
 /**
  * Runs the public build command with an empty Databricks CLI config, so a
@@ -70,7 +49,7 @@ function buildApp(name: string) {
     return run(
       "pnpm",
       ["run", "build:app", name],
-      repo,
+      copyRoot,
       cleanEnv({ DATABRICKS_CONFIG_FILE: config }),
     );
   } finally {
@@ -126,9 +105,10 @@ describe("the build command", () => {
 });
 
 describe.each(APPS)("the deployable app folder of %s", (app) => {
-  const folder = path.join(outputRoot, app);
+  let folder: string;
 
   beforeAll(() => {
+    folder = path.join(outputRoot, app);
     rmSync(outputRoot, { recursive: true, force: true });
     const { status, output } = buildApp(app);
     expect(status, output).toBe(0);
@@ -142,7 +122,7 @@ describe.each(APPS)("the deployable app folder of %s", (app) => {
     const info = buildInfoOf(folder);
     // No other field, so no local path, user name or home folder.
     expect(info).toEqual({
-      commit: run("git", ["rev-parse", "HEAD"], repo).output.trim(),
+      commit: git(copyRoot, "rev-parse", "HEAD"),
       dirty: expect.any(Boolean),
       buildHash: expect.stringMatching(/^[0-9a-f]{64}$/),
       builtAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/),
@@ -338,17 +318,6 @@ describe("build-info.json and the git checkout", () => {
     });
   });
 
-  const git = (cwd: string, ...args: string[]) => {
-    const identity = ["-c", "user.name=t", "-c", "user.email=t@example.test"];
-    const result = run(
-      "git",
-      [...identity, "-c", "commit.gpgsign=false", ...args],
-      cwd,
-    );
-    expect(result.status, result.output).toBe(0);
-    return result.output.trim();
-  };
-
   // A repo without its own checkout must not borrow one from a folder above.
   it("does not record the commit of a checkout that contains the repo", () => {
     git(scratch, "init", "--quiet");
@@ -390,8 +359,7 @@ describe("build-info.json and the git checkout", () => {
 });
 
 // Builds both apps itself, so it does not depend on the folders left above. It
-// edits theme.css and restores it; if the run is killed outright, restore that
-// file with git.
+// edits the copy's theme.css, which is thrown away with the copy.
 describe("changing the theme token and rebuilding", () => {
   it(
     "changes the value and the build hash in both apps' folders",
@@ -413,26 +381,20 @@ describe("changing the theme token and rebuilding", () => {
           };
         });
 
-      try {
-        const unchanged = afterBuilding();
-        for (const { styles } of unchanged) {
-          expect(styles).toContain(before);
-          expect(styles).not.toContain(after);
-        }
+      const unchanged = afterBuilding();
+      for (const { styles } of unchanged) {
+        expect(styles).toContain(before);
+        expect(styles).not.toContain(after);
+      }
 
-        writeFileSync(
-          theme,
-          original.replace(/(--orchard-brand:\s*)#[0-9a-f]{6};/, "$1#7a3e9d;"),
-        );
-        for (const [i, { styles, hash }] of afterBuilding().entries()) {
-          expect(styles).toContain(after);
-          expect(styles).not.toContain(before);
-          expect(hash).not.toBe(unchanged[i]?.hash);
-        }
-      } finally {
-        writeFileSync(theme, original);
-        // No folder built with the test color is left behind to be deployed.
-        rmSync(outputRoot, { recursive: true, force: true });
+      writeFileSync(
+        theme,
+        original.replace(/(--orchard-brand:\s*)#[0-9a-f]{6};/, "$1#7a3e9d;"),
+      );
+      for (const [i, { styles, hash }] of afterBuilding().entries()) {
+        expect(styles).toContain(after);
+        expect(styles).not.toContain(before);
+        expect(hash).not.toBe(unchanged[i]?.hash);
       }
     },
     20 * MINUTE,
