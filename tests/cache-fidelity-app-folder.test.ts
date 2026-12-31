@@ -137,6 +137,8 @@ describe(`build:app ${app}, cold and then warm`, () => {
     5 * MINUTE,
   );
 
+  // Ahead of the case that builds every app: an app not edited here is keyed as
+  // in the checkout, and its entry would be named the same in both caches.
   it("cached into the copy and not into the checkout", () => {
     expect(cached(root)).not.toEqual([]);
     // Not "unchanged": other tasks may be writing the checkout's cache now.
