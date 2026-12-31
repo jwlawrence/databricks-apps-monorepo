@@ -7,7 +7,7 @@ import { chmodSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listApps } from "../scripts/apps.ts";
-import { dryRunTasks } from "./repo-copy.ts";
+import { dryRunTasks, git } from "./repo-copy.ts";
 import { changed, dryRunRepo } from "./task-selection/harness.ts";
 
 const checkout = path.resolve(import.meta.dirname, "..");
@@ -144,4 +144,24 @@ describe("files an app's build reads", () => {
       expect(changed(before, all())).not.toContain(`${other}#build`);
     }
   });
+});
+
+// The root tests are found by folder (`--dir tests`), not by the root Vitest
+// configuration's pattern, so a test file anywhere else would run in no task.
+it("has every test file where a task runs it", () => {
+  const files = git(
+    checkout,
+    "ls-files",
+    "--cached",
+    "--others",
+    "--exclude-standard",
+  )
+    .split("\n")
+    .filter((file) => /\.test\.tsx?$/.test(file));
+
+  expect(
+    files.filter(
+      (file) => !/^(tests|apps\/[^/]+|packages\/[^/]+|templates)\//.test(file),
+    ),
+  ).toEqual([]);
 });

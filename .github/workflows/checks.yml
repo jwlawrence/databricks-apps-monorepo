@@ -33,8 +33,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # The task cache, restored here and saved in the last step. An entry
-      # cannot be rewritten, so the key names the commit and each commit saves
-      # one. `restore-keys` takes the newest entry by prefix: the platform looks
+      # cannot be rewritten, so the key names the commit (on a PR, its merge
+      # with the base branch) and each saves one. `restore-keys` takes the newest entry by prefix: the platform looks
       # in the run's own scope first and on `main` after that, so a PR restores
       # its own earlier run before `main`'s. An entry saved by a PR belongs to
       # that PR alone: neither `main` nor another PR reads it. Which task is

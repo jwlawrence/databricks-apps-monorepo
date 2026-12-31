@@ -79,8 +79,11 @@
         "tests/**",
         "!{scripts,tests}/**/.DS_Store",
         "!tests/**/*app-folder.test.ts",
+        // A test file put at the root, for the case that refuses one there.
+        "*.ts",
         "package.json",
         "turbo.json",
+        "tsconfig.json",
         "vitest.config.ts",
         "biome.json",
         ".gitignore",
@@ -113,7 +116,10 @@
         "package.json",
         "turbo.json",
         "vitest.config.ts",
+        "tsconfig.json",
         "tsconfig.base.json",
+        // Run by `prepare` when the copy is installed.
+        "lefthook.yml",
         ".gitignore",
         "pnpm-workspace.yaml"
       ],
