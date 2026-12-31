@@ -1,16 +1,18 @@
 /**
- * Seam 1, cache keys: what moves a task's hash, so that a cache hit is never a
+ * Task selection, cache keys: what moves a task's hash, so that a cache hit is never a
  * stale result, and what does not, because it never reaches the task.
  */
 import { spawnSync } from "node:child_process";
 import { chmodSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listApps } from "../scripts/apps.ts";
-import { changed, copyRepo } from "./task-selection/harness.ts";
+import { dryRunTasks } from "./repo-copy.ts";
+import { changed, dryRunRepo } from "./task-selection/harness.ts";
 
 const checkout = path.resolve(import.meta.dirname, "..");
-const APPS = listApps(checkout);
+const APPS = listApps(checkout).sort();
+const [app, ...otherApps] = APPS as [string, ...string[]];
 const builds = APPS.map((app) => `${app}#build`).sort();
 /** Every task the runner is configured with, so ones added later count too. */
 const names: string[] = [
@@ -27,9 +29,9 @@ const names: string[] = [
   ),
 ].filter((task) => task !== "transit");
 
-let repo: ReturnType<typeof copyRepo>;
+let repo: ReturnType<typeof dryRunRepo>;
 beforeEach(() => {
-  repo = copyRepo();
+  repo = dryRunRepo();
 });
 afterEach(() => repo.cleanup());
 
@@ -64,18 +66,11 @@ function throughScript(env: Record<string, string> = {}) {
     },
   );
   if (run.status !== 0) throw new Error(`${run.stdout}${run.stderr}`);
-  const { tasks } = JSON.parse(run.stdout) as {
-    tasks: { taskId: string; command: string; hash: string }[];
-  };
-  return Object.fromEntries(
-    tasks
-      .filter((task) => task.command !== "<NONEXISTENT>")
-      .map(({ taskId, hash }) => [taskId, { hash, dependencies: [] }]),
-  );
+  return dryRunTasks(run.stdout);
 }
 
 describe("what every task's key covers", () => {
-  test.each(["pnpm-lock.yaml", "tsconfig.base.json"])(
+  it.each(["pnpm-lock.yaml", "tsconfig.base.json"])(
     "a change to %s changes every hash",
     (file) => {
       const before = all();
@@ -85,7 +80,7 @@ describe("what every task's key covers", () => {
     },
   );
 
-  test("the root turbo script keys every task by the Node that runs it", () => {
+  it("the root turbo script keys every task by the Node that runs it", () => {
     // A `node` that reports another version and is otherwise the real one.
     repo.edit("other-node/node", () =>
       [
@@ -107,7 +102,7 @@ describe("what every task's key covers", () => {
 });
 
 describe("the variables a task is passed", () => {
-  test("the build mode is part of every build's key", () => {
+  it("the build mode is part of every build's key", () => {
     const changedByMode = changed(
       all({ NODE_ENV: "production" }),
       all({ NODE_ENV: "development" }),
@@ -116,7 +111,7 @@ describe("the variables a task is passed", () => {
     expect(changedByMode).toEqual(builds);
   });
 
-  test.each([
+  it.each([
     "DATABRICKS_WAREHOUSE_ID",
     "DATABRICKS_SERVING_ENDPOINT_NAME",
     "DATABRICKS_HOST",
@@ -127,7 +122,7 @@ describe("the variables a task is passed", () => {
     expect(changed(all(), all({ [name]: "made-up" }))).toEqual([]);
   });
 
-  test("a shell that asks for loose env mode does not get it", () => {
+  it("a shell that asks for loose env mode does not get it", () => {
     expect(
       changed(throughScript(), throughScript({ TURBO_ENV_MODE: "loose" })),
     ).toEqual([]);
@@ -135,9 +130,7 @@ describe("the variables a task is passed", () => {
 });
 
 describe("files an app's build reads", () => {
-  const app = "cider-tally";
-
-  test.each([
+  it.each([
     "appkit.plugins.json",
     // Ignored by git, but the pre-build step and Vite read them.
     ".env",
@@ -147,6 +140,8 @@ describe("files an app's build reads", () => {
     repo.edit(`apps/${app}/${file}`, (text) => `${text}\n`);
 
     expect(changed(before, all())).toContain(`${app}#build`);
-    expect(changed(before, all())).not.toContain("harvest-board#build");
+    for (const other of otherApps) {
+      expect(changed(before, all())).not.toContain(`${other}#build`);
+    }
   });
 });

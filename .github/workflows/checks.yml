@@ -32,16 +32,15 @@ jobs:
           node-version: 26.13.1
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The task cache. An entry cannot be rewritten, so the key names the
-      # commit and each run saves its own, if it passes. `restore-keys` then
-      # takes the newest entry by prefix: the platform looks in the run's own
-      # scope first and on `main` after that, so a PR restores its own earlier
-      # run before `main`'s. An entry saved by a PR belongs to that PR alone:
-      # neither `main` nor another PR reads it. A fork's PR may be refused the
-      # save, which does not fail the run. A re-run of a commit that already
-      # has an entry saves none. Which task is restored is the runner's
-      # decision, from its own hashes, not this key.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The task cache, restored here and saved in the last step. An entry
+      # cannot be rewritten, so the key names the commit and each commit saves
+      # one. `restore-keys` takes the newest entry by prefix: the platform looks
+      # in the run's own scope first and on `main` after that, so a PR restores
+      # its own earlier run before `main`'s. An entry saved by a PR belongs to
+      # that PR alone: neither `main` nor another PR reads it. Which task is
+      # restored is the runner's decision, from its own hashes, not this key.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: task-cache
         with:
           path: .turbo/cache
           key: turbo-${{ runner.os }}-${{ github.sha }}
@@ -67,3 +66,17 @@ jobs:
             name=$(basename "$app")
             echo "$name $(jq -r .buildHash "build/apps/$name/build-info.json")"
           done
+      # Saved after a failed run too, so that the fix-up commit restores the
+      # tasks that passed: the runner caches no task that failed. A cancelled
+      # run saves nothing, and neither does a re-run of a commit that already
+      # has an entry (`cache-hit`), so a task that only passed on the re-run is
+      # not kept. A fork's PR may be refused the save, which does not fail the
+      # run.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: >-
+          ${{ !cancelled()
+          && steps.task-cache.outputs.cache-primary-key != ''
+          && steps.task-cache.outputs.cache-hit != 'true' }}
+        with:
+          path: .turbo/cache
+          key: ${{ steps.task-cache.outputs.cache-primary-key }}

@@ -3,10 +3,10 @@
  * running any. It works on a copy of the repo, so the checkout is never edited,
  * and a task whose hash is the same before and after would be restored.
  *
- *   const repo = copyRepo();
- *   const before = repo.tasks("build", "typecheck");
+ *   const repo = dryRunRepo();
+ *   const before = repo.tasks(["build", "typecheck"]);
  *   repo.edit("apps/<app>/client/src/App.tsx", (text) => `${text}// x\n`);
- *   changed(before, repo.tasks("build", "typecheck")); // ["<app>#build", ...]
+ *   changed(before, repo.tasks(["build", "typecheck"])); // ["<app>#build", ...]
  *   repo.cleanup();
  *
  * A dry run reads the manifests, the lockfile and the files, so the copy has no
@@ -29,20 +29,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { copyFiles, git } from "../repo-copy.ts";
+import { copyFiles, dryRunTasks, git, type Tasks } from "../repo-copy.ts";
 
 const checkout = path.resolve(import.meta.dirname, "..", "..");
 const turbo = path.join(checkout, "node_modules", ".bin", "turbo");
 
-export interface Task {
-  hash: string;
-  /** The tasks that have to finish first, as `<project>#<task>`. */
-  dependencies: string[];
-}
-
-export type Tasks = Record<string, Task>;
-
-export function copyRepo() {
+export function dryRunRepo() {
   const temp = realpathSync(
     mkdtempSync(path.join(tmpdir(), "task-selection-")),
   );
@@ -85,17 +77,7 @@ export function copyRepo() {
       if (run.status !== 0) {
         throw new Error(`turbo failed:\n${run.stdout}${run.stderr}`);
       }
-      const { tasks } = JSON.parse(run.stdout) as {
-        tasks: (Task & { taskId: string; command: string })[];
-      };
-      return Object.fromEntries(
-        tasks
-          .filter((task) => task.command !== "<NONEXISTENT>")
-          .map(({ taskId, hash, dependencies }) => [
-            taskId,
-            { hash, dependencies },
-          ]),
-      );
+      return dryRunTasks(run.stdout);
     },
     /** Commits the copy to `main` and starts a branch off it. */
     branch() {

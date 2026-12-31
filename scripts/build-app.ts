@@ -61,8 +61,8 @@ const outputs = ["dist", "client/dist"];
 // the root `turbo` script (which keys the Node version) and, below, a
 // production NODE_ENV. A repo with no task runner, such as one made up by a
 // test, has the app's build run in its folder.
-const cached = existsSync(path.join(repo, "turbo.json"));
-if (cached) {
+const hasTaskRunner = existsSync(path.join(repo, "turbo.json"));
+if (hasTaskRunner) {
   // A cache hit writes its files and deletes no others.
   for (const output of outputs) {
     rmSync(path.join(app, output), { recursive: true, force: true });
@@ -70,11 +70,11 @@ if (cached) {
 }
 const build = spawnSync(
   "pnpm",
-  cached
+  hasTaskRunner
     ? ["run", "turbo", "run", "build", `--filter=./apps/${name}`]
     : ["run", "build"],
   {
-    cwd: cached ? repo : app,
+    cwd: hasTaskRunner ? repo : app,
     stdio: "inherit",
     env: { ...process.env, NODE_ENV: "production" },
   },
