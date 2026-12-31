@@ -1,0 +1,24 @@
+{
+  "$schema": "./node_modules/turbo/schema.json",
+  // Set explicitly: unset, a git worktree shares the main checkout's cache.
+  "cacheDir": ".turbo/cache",
+  "noUpdateNotifier": true,
+  // biome.json turns off the `turborepo` lint domain, which Biome switches on
+  // by itself when `turbo` is a dependency: lint is as it was without it.
+  "tasks": {
+    // No package has a `transit` script. The task only carries a change in a
+    // package to the tasks of the projects that depend on it, so they need no
+    // build of it and still run in parallel.
+    "transit": {
+      "dependsOn": ["^transit"]
+    },
+    "typecheck": {
+      "dependsOn": ["transit"],
+      "outputs": []
+    },
+    "build": {
+      "dependsOn": ["transit"],
+      "outputs": ["dist/**", "client/dist/**"]
+    }
+  }
+}

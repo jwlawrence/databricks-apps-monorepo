@@ -83,28 +83,36 @@ export function git(cwd: string, ...args: string[]): string {
   return mustRun("git", [...config, ...args], cwd).trim();
 }
 
+/**
+ * Copies to `root` the files of the working tree that git tracks, or would
+ * track.
+ */
+export function copyFiles(root: string): void {
+  const files = git(
+    checkout,
+    "ls-files",
+    "-z",
+    "--cached",
+    "--others",
+    "--exclude-standard",
+  )
+    .split("\0")
+    // The build output and the task runner's cache, ignored or not.
+    .filter((file) => file && !/^build\/|(^|\/)\.turbo\//.test(file));
+  for (const file of files) {
+    const source = path.join(checkout, file);
+    // Tracked, but deleted in the working tree.
+    if (!existsSync(source)) continue;
+    cpSync(source, path.join(root, file), { verbatimSymlinks: true });
+  }
+}
+
 export function copyRepo(): { root: string; remove: () => void } {
   const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "repo-copy-")));
   const root = path.join(scratch, "repo");
   const remove = () => rmSync(scratch, { recursive: true, force: true });
   try {
-    const files = git(
-      checkout,
-      "ls-files",
-      "-z",
-      "--cached",
-      "--others",
-      "--exclude-standard",
-    )
-      .split("\0")
-      // The build output and the task runner's cache, ignored or not.
-      .filter((file) => file && !/^build\/|(^|\/)\.turbo\//.test(file));
-    for (const file of files) {
-      const source = path.join(checkout, file);
-      // Tracked, but deleted in the working tree.
-      if (!existsSync(source)) continue;
-      cpSync(source, path.join(root, file), { verbatimSymlinks: true });
-    }
+    copyFiles(root);
 
     git(root, "init", "--quiet");
     git(root, "add", "--all", "--force");
