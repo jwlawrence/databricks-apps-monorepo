@@ -198,6 +198,18 @@ describe("which tasks an edit selects, with the tests split", () => {
     ).toEqual([SCRIPTS]);
   });
 
+  // The root `turbo` script sets strict mode and the Node key, and no other
+  // hash has it. Those tests read the script, so they must not stay green.
+  test("an edit to the root turbo script selects the scripts' tests", () => {
+    expect(
+      selected(() =>
+        repo.edit("package.json", (text) =>
+          text.replace(" TASK_NODE_VERSION=$(node --version)", ""),
+        ),
+      ),
+    ).toContain(SCRIPTS);
+  });
+
   test("an edit to a test of the app folder leaves the scripts' tests", () => {
     expect(editing("tests/deployable-app-folder.test.ts")).toEqual([
       FOLDER,
@@ -213,6 +225,9 @@ describe("which tasks an edit selects, with the tests split", () => {
   // in leaves ignored files out, so they are nothing to that test.
   test("an app's .env selects its build and not the app folder test", () => {
     expect(editing("apps/cider-tally/.env")).toEqual(["cider-tally#build"]);
+    expect(editing("apps/cider-tally/client/.env.local")).toEqual([
+      "cider-tally#build",
+    ]);
   });
 
   // The root tasks list their own inputs, which turns off the runner's habit of
@@ -225,6 +240,12 @@ describe("which tasks an edit selects, with the tests split", () => {
           "apps/cider-tally/client/dist/index.html",
           "apps/cider-tally/node_modules/.vite/results.json",
           "apps/cider-tally/tsconfig.tsbuildinfo",
+          "apps/cider-tally/.smoke-test/trace.json",
+          "apps/cider-tally/test-results/results.json",
+          "apps/cider-tally/playwright-report/index.html",
+          "apps/cider-tally/shared/appkit-types/serving.d.ts",
+          "apps/cider-tally/client/.DS_Store",
+          "tests/.DS_Store",
           "packages/ui/node_modules/.vite/results.json",
           ".turbo/turbo-test.log",
           "build/apps/cider-tally/build-info.json",
