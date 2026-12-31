@@ -38,6 +38,77 @@
       // read them.
       "inputs": ["$TURBO_DEFAULT$", ".env*", "client/.env*"],
       "outputs": ["dist/**", "client/dist/**"]
+    },
+    // An app's tests use its own Vitest configuration, a package's the root's.
+    "test": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/vitest.config.ts"],
+      "outputs": []
+    },
+    // The root tasks below are scripts of the root package.json. Listing
+    // `inputs` alone turns off the leaving out of ignored files, so a glob over
+    // whole folders has to leave them out itself.
+    "//#typecheck:root": {
+      // What the root tsconfig.json includes.
+      "inputs": [
+        "*.ts",
+        "scripts/**/*.ts",
+        "tests/**/*.ts",
+        "tsconfig.json",
+        "tsconfig.base.json"
+      ],
+      "outputs": []
+    },
+    // The tests of the build and deploy scripts: every file in tests/ that is
+    // not named `*app-folder.test.ts`. They read no app source.
+    "//#test:scripts": {
+      "inputs": [
+        "scripts/**",
+        "!scripts/**/*.md",
+        "tests/**",
+        "!{scripts,tests}/**/.DS_Store",
+        "!tests/**/*app-folder.test.ts",
+        "package.json",
+        "turbo.json",
+        "vitest.config.ts",
+        "biome.json",
+        ".gitignore",
+        "pnpm-workspace.yaml",
+        "apps/*/package.json",
+        "packages/*/package.json"
+      ],
+      "outputs": []
+    },
+    // The tests that build the real apps: tests/*app-folder.test.ts.
+    "//#test:app-folder": {
+      "inputs": [
+        "apps/**",
+        "packages/**",
+        // What the .gitignore files of the repo and the apps leave out.
+        "!{apps,packages}/**/node_modules/**",
+        "!{apps,packages}/**/{dist,build,.databricks,.turbo}/**",
+        "!apps/**/{.smoke-test,test-results,playwright-report}/**",
+        "!apps/*/shared/appkit-types/serving.d.ts",
+        "!{apps,packages}/**/.env*",
+        "!{apps,packages}/**/{*.tsbuildinfo,.DS_Store}",
+        "scripts/**",
+        "!scripts/**/*.md",
+        "tests/**/*app-folder.test.ts",
+        "tests/repo-copy.ts",
+        "package.json",
+        "turbo.json",
+        "vitest.config.ts",
+        "tsconfig.base.json",
+        ".gitignore",
+        "pnpm-workspace.yaml"
+      ],
+      // The copy's install asks pnpm where the store is. Strict mode already
+      // passes PNPM_HOME, XDG_DATA_HOME and HOME, but not this override.
+      "passThroughEnv": ["pnpm_config_store_dir"],
+      "outputs": []
     }
-  }
+  },
+  // For `check:affected`: select each task by its own inputs, not by package.
+  // Without it a change to an app skips the root task that builds every app.
+  "futureFlags": { "affectedUsingTaskInputs": true }
 }

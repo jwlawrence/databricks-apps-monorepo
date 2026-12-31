@@ -10,7 +10,12 @@
  *   repo.cleanup();
  *
  * A dry run reads the manifests, the lockfile and the files, so the copy has no
- * `node_modules` and no git history.
+ * `node_modules`. It has no git history either until `branch` is called, which
+ * commits the copy to `main` and starts a branch for `affected` to compare:
+ *
+ *   repo.branch();
+ *   repo.edit("apps/<app>/client/src/App.tsx", (text) => `${text}// x\n`);
+ *   repo.affected(["build"]); // ["<app>#build"]
  */
 import { spawnSync } from "node:child_process";
 import {
@@ -24,7 +29,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { copyFiles } from "../repo-copy.ts";
+import { copyFiles, git } from "../repo-copy.ts";
 
 const checkout = path.resolve(import.meta.dirname, "..", "..");
 const turbo = path.join(checkout, "node_modules", ".bin", "turbo");
@@ -58,8 +63,12 @@ export function copyRepo() {
      * project without the script for a task is left out. The run gets `env` and
      * a `PATH`, so nothing else set on this machine or in CI changes a hash.
      */
-    tasks(names: string[], env: Record<string, string> = {}): Tasks {
-      const run = spawnSync(turbo, ["run", ...names, "--dry=json"], {
+    tasks(
+      names: string[],
+      env: Record<string, string> = {},
+      flags: string[] = [],
+    ): Tasks {
+      const run = spawnSync(turbo, ["run", ...names, ...flags, "--dry=json"], {
         cwd: root,
         encoding: "utf8",
         env: {
@@ -87,6 +96,17 @@ export function copyRepo() {
             { hash, dependencies },
           ]),
       );
+    },
+    /** Commits the copy to `main` and starts a branch off it. */
+    branch() {
+      git(root, "init", "--quiet", "--initial-branch=main");
+      git(root, "add", "--all", "--force");
+      git(root, "commit", "--quiet", "--message", "copy");
+      git(root, "checkout", "--quiet", "-b", "feature");
+    },
+    /** What `--affected` selects for the branch's changes, sorted. */
+    affected(names: string[]): string[] {
+      return Object.keys(this.tasks(names, {}, ["--affected"])).sort();
     },
     cleanup: () => rmSync(temp, { recursive: true, force: true }),
   };
