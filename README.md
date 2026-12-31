@@ -257,7 +257,8 @@ In CI the workflow restores `.turbo/cache` before the checks and saves it after
 them, one entry for each commit. A pull request restores its own latest entry,
 or `main`'s when it has none. On a push to `main` the `test:app-folder` task is
 forced, because it installs a built app from the public registry and so can
-break with no change in the repo. None of this has run on GitHub yet
+break with no change in the repo. The save and the restore ran on pull request
+#37; the rest has not run on GitHub yet
 ([what was not observed](#not-observed)).
 
 Limits:
@@ -1342,11 +1343,17 @@ claimed here:
 - That clicking a column heading in app 1 sorts the table (ticket #6). The sort
   order itself has a unit test, `packages/ui/src/sort-rows.test.ts`.
 
-The task cache in CI has not run on GitHub either. Locally, the checks pass with
-the variables a runner sets (`GITHUB_ACTIONS` and `CI`), and a second run
-restores every task. Not yet seen: a run saving the cache, a later run restoring
-it, a pull request reading only its own entries and `main`'s, the forced test on
-a push to `main`, and how long a run takes with and without a restored cache.
+The task cache in CI ran on pull request #37, on December 31, 2026. The first
+run found no entry, ran all 13 tasks and saved one of about 243 KiB; its job
+took 3 minutes 21 seconds, the `pnpm run check` step 2 minutes 58 seconds. The
+second run, on a commit that changed only `docs/ARCHITECTURE.md`, restored that
+entry and all 13 tasks; its job took 27 seconds, the step under a second. In
+both the "Build hashes" step showed `cache hit` for each app, the build hashes
+were those of `main` before the change, and the forced step was skipped.
+
+Not yet seen: a commit that changes one app running only that app's tasks and
+`test:app-folder` on GitHub, a pull request restoring `main`'s entry, and the
+forced test on a push to `main`. The last two can only be seen after the merge.
 
 ## Cut order and what was not done
 
