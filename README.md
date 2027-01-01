@@ -10,8 +10,8 @@ This README is the POC's result. The [results](#results) come first, then how to
 repeat them, the evidence, and what the POC cannot show. How the parts fit
 together, with the deploy and rollback flows, is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The terms used for builds and
-rollbacks are in [scripts/GLOSSARY.md](scripts/GLOSSARY.md), and those for
-libraries and releases in [packages/GLOSSARY.md](packages/GLOSSARY.md).
+rollbacks, and for libraries and releases, are in
+[scripts/GLOSSARY.md](scripts/GLOSSARY.md).
 
 ## Results
 

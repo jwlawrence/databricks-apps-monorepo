@@ -7,9 +7,8 @@
 _Last updated: 2027-01-01, PR #43_
 
 The terms used here (build, task, task cache, deployment, snapshot folder,
-origin, mark) are defined in [scripts/GLOSSARY.md](../scripts/GLOSSARY.md), and
-those for the shared packages as published (library, changeset, release PR,
-version run) in [packages/GLOSSARY.md](../packages/GLOSSARY.md). What was
+origin, mark, library, changeset, release PR, version run) are defined in
+[scripts/GLOSSARY.md](../scripts/GLOSSARY.md). What was
 observed on a workspace or on GitHub and what was not is in the
 [README](../README.md).
 
