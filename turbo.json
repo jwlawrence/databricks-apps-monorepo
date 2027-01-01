@@ -46,6 +46,15 @@
       "inputs": ["$TURBO_DEFAULT$", "!*.md", ".env*", "client/.env*"],
       "outputs": ["dist/**", "client/dist/**"]
     },
+    // A library's build, which is for publishing: no app task depends on it, as
+    // apps compile the library's source in. It has its own entry, one for each
+    // library, because it takes no NODE_ENV: what is published does not depend
+    // on the shell. Its build configuration is a file of the package.
+    "@orchard/data#build": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "!*.md"],
+      "outputs": ["dist/**"]
+    },
     // Vitest takes its configuration from the project's own folder or not at
     // all, so the root vitest.config.ts is in no project's key.
     "test": {
@@ -107,8 +116,12 @@
         "!apps/*/shared/appkit-types/serving.d.ts",
         "!{apps,packages}/**/.env*",
         "!{apps,packages}/**/{*.tsbuildinfo,.DS_Store}",
-        // Documentation: see the top of `tasks`.
-        "!{apps,packages}/*/*.md",
+        // Documentation: see the top of `tasks`. A library's README.md stays
+        // in, as it ships in the package and the package test looks for it.
+        "!apps/*/*.md",
+        "!packages/*/[!R]*.md",
+        // The package test checks that an app made from one is private.
+        "templates/*/package.json",
         "scripts/**",
         "!scripts/**/*.md",
         "tests/**/*app-folder.test.ts",
