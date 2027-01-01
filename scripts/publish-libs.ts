@@ -5,23 +5,19 @@
  *
  *   ORCHARD_REGISTRY  the registry's URL. Required: without it nothing is
  *                     published, and never to the public registry by default.
- *   ORCHARD_TOKEN     a token for it. Optional: without it pnpm signs in with
- *                     whatever it is already configured with.
+ *   ORCHARD_TOKEN     a token for it. Optional here: without it pnpm signs in
+ *                     with whatever it is already configured with, as someone
+ *                     publishing by hand may be. The release workflow does ask
+ *                     for one: see `publish-config.ts`.
  *
  * A version the registry already has is left alone, so running it again
  * publishes only what is new. pnpm is what publishes, never npm: it swaps each
  * manifest's exports to the built output.
  */
 import { spawnSync } from "node:child_process";
-import path from "node:path";
+import { fail, repo } from "./cli.ts";
 
-const repo = path.resolve(import.meta.dirname, "..");
 const SCOPE = "@orchard";
-
-function fail(message: string): never {
-  console.error(message);
-  process.exit(1);
-}
 
 const registry = process.env.ORCHARD_REGISTRY?.trim() ?? "";
 // The value is not quoted back: it is not for a public log.
@@ -45,6 +41,8 @@ const result = spawnSync(
   "pnpm",
   [
     "--recursive",
+    // Every folder there: pnpm leaves out the private ones itself, which makes
+    // these the libraries of `libraries.ts`.
     "--filter=./packages/*",
     "publish",
     // A release runs in a checkout of a commit, not on a branch.

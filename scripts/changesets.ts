@@ -1,13 +1,22 @@
 /**
- * Whether a PR that changes a library says what kind of change it is: a library
- * is published from its changesets alone, so a change without one would reach
- * `main` and never be released. `check-changesets.ts` gathers the input.
+ * Whether a PR leaves releasing to the release PR. A PR that changes a library
+ * says what kind of change it is: a library is published from its changesets
+ * alone, so a change without one would reach `main` and never be released. So
+ * would a change whose changeset a later PR deletes. And every push to `main`
+ * publishes the version in each manifest, so only the release PR changes one.
+ * `check-changesets.ts` gathers the input.
  */
+import type { Library as Published } from "./libraries.ts";
 
-/** A file the PR changes, as `git diff --name-status --no-renames` lists it. */
+/**
+ * What `git diff --name-status --no-renames` can say of a file between two
+ * commits: added, modified, deleted, or changed in type (to or from a link).
+ */
+export const STATUSES = ["A", "M", "D", "T"] as const;
+
+/** A file the PR changes, as that command lists it. */
 export interface Change {
-  /** `A` added, `M` modified, `D` deleted. */
-  status: string;
+  status: (typeof STATUSES)[number];
   /** From the root of the repo. */
   path: string;
 }
@@ -18,10 +27,10 @@ export interface Changeset {
   text: string;
 }
 
-export interface Library {
-  name: string;
-  /** `packages/<name>` */
-  folder: string;
+/** A library as the PR leaves it. */
+export interface Library extends Published {
+  /** Its version on the base branch; none if no library had its name there. */
+  baseVersion: string | undefined;
 }
 
 export interface PullRequest {
@@ -68,6 +77,9 @@ function namedBy(text: string): string[] | undefined {
   return names;
 }
 
+const isDeletedChangeset = ({ status, path }: Change) =>
+  status === "D" && isChangeset(path);
+
 /**
  * The release PR consumes the changesets, so it adds none. A branch name is
  * anyone's to choose, so it must also look like a version run: changesets gone,
@@ -78,13 +90,24 @@ function isReleasePr(input: Input, libraryChanges: string[]): boolean {
   return (
     sameRepo &&
     headRef === RELEASE_BRANCH &&
-    input.changes.some(
-      ({ status, path }) => status === "D" && isChangeset(path),
-    ) &&
+    input.changes.some(isDeletedChangeset) &&
     libraryChanges.every((path) =>
       /^packages\/[^/]+\/(package\.json|CHANGELOG\.md)$/.test(path),
     )
   );
+}
+
+/** Where a new library starts, which the release workflow does not publish. */
+export const UNRELEASED = "0.0.0";
+
+/** Versions the release PR did not set, one line for each library. */
+function versionProblems(libraries: Library[]): string[] {
+  return libraries.flatMap(({ name, version, baseVersion }) => {
+    if (version === (baseVersion ?? UNRELEASED)) return [];
+    return baseVersion === undefined
+      ? `${name} is new here, and starts at ${UNRELEASED}, not ${version}. The release PR gives it its first version.`
+      : `${name} goes from ${baseVersion} to ${version}. Only the release PR changes a library's version: put ${baseVersion} back, and add a changeset.`;
+  });
 }
 
 export function judgeChangesets(input: Input): Verdict {
@@ -120,7 +143,17 @@ export function judgeChangesets(input: Input): Verdict {
     .filter((path) =>
       changed.some(({ folder }) => path.startsWith(`${folder}/`)),
     );
-  if (!noRelease && !isReleasePr(input, libraryChanges)) {
+  const releasePr = isReleasePr(input, libraryChanges);
+  // Whatever else the PR adds: an empty changeset does not speak for these.
+  if (!releasePr) {
+    problems.push(...versionProblems(input.libraries));
+    for (const { path } of input.changes.filter(isDeletedChangeset)) {
+      problems.push(
+        `${path} is deleted, so what it says would never be released. Restore it: only the release PR removes changesets.`,
+      );
+    }
+  }
+  if (!noRelease && !releasePr) {
     const missing = changed
       .map(({ name }) => name)
       .filter((name) => !named.has(name));

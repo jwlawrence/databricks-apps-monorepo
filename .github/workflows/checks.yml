@@ -62,7 +62,7 @@ jobs:
       # registry, so it is run even when nothing it reads changed, to notice
       # breakage upstream. On its own, because `--force` applies to every task
       # named; `check` then restores the result.
-      - name: Force the deployable-app-folder test
+      - name: Force the app-folder tests
         if: github.event_name == 'push'
         run: pnpm run turbo run test:app-folder --force
       - run: pnpm run check

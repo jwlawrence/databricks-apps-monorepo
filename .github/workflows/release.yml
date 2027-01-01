@@ -1,8 +1,10 @@
 # Releases the libraries in `packages/`. While changesets are waiting on `main`,
 # this keeps a release PR open that shows the version bumps and changelog
-# entries they make. Merging that PR leaves none waiting, which is what reaches
-# the publish job. Publishing is skipped until the owner sets, on the repo, the
-# variable ORCHARD_REGISTRY and the secret ORCHARD_TOKEN.
+# entries they make; only that PR changes a version. Every push to `main` then
+# publishes what the registry does not have yet, which is nothing unless a
+# version is new. Publishing is skipped until the owner sets, on the repo, the
+# variable ORCHARD_REGISTRY and the secret ORCHARD_TOKEN, and until the first
+# release PR is merged.
 name: Release
 
 # Merged code only: nothing from a PR runs with these permissions or the token.
@@ -12,9 +14,8 @@ on:
 
 permissions: {}
 
-# One run at a time, and every push waits its turn. With one pending run only,
-# a release PR's merge could be dropped from the queue by the push after it,
-# and what it released would not be published.
+# One run at a time, so that two never publish at once, and every push waits its
+# turn rather than replacing the one pending.
 concurrency:
   group: release
   queue: max
@@ -27,8 +28,6 @@ jobs:
       # To push the release PR's branch, and to open and update the PR.
       contents: write
       pull-requests: write
-    outputs:
-      pr-number: ${{ steps.changesets.outputs.pr-number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,20 +36,23 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1
-      - run: pnpm install --frozen-lockfile
+      # This job can write to the repo, so no dependency's install script runs in
+      # it; the version run needs none.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       # No publish script: publishing is the other job's, which cannot write to
-      # the repo. With no changeset to release this does nothing, and gives no
-      # PR number. The release PR it opens triggers no other workflow: push an
-      # empty commit to it, or close and reopen it, to have it checked.
+      # the repo. With no changeset to release this does nothing. The release PR
+      # it opens triggers no other workflow: push an empty commit to it, or
+      # close and reopen it, to have it checked.
       - uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
-        id: changesets
 
   publish:
     needs: release-pr
-    # No release PR: nothing is waiting to be released, whether there are no
-    # changesets or only empty ones, which stay until the next release. A
-    # version the registry already has is not published again.
-    if: needs.release-pr.outputs.pr-number == ''
+    # On every push, with no condition of its own: a release PR's merge may not
+    # be the run that publishes it, where publishing failed or was not set up,
+    # or another changeset landed beside it. A version the registry already has
+    # is not published again. What makes this safe is the changeset check of the
+    # checks workflow (`check:changesets`): it fails any other PR that changes a
+    # library's version, so a new one reaches `main` by the release PR alone.
     permissions:
       contents: read
     # A workflow of its own so that the address can be passed as a secret. A

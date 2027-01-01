@@ -3,7 +3,14 @@
  * made-up app outside the repo. That such an app then installs and builds is
  * for the consumer test.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
@@ -103,5 +110,52 @@ describe("the command that switches an app to the published libraries", () => {
 
     expect(status).not.toBe(0);
     expect(output).toContain("Usage: pnpm run use:published-libs <app folder>");
+  });
+});
+
+describe("what counts as a library of the repo", () => {
+  /** A made-up repo that holds the command and what is in `packages/`. */
+  function madeUpRepo(files: Record<string, string>): string {
+    const root = path.join(app, "repo");
+    cpSync(path.join(repo, "scripts"), path.join(root, "scripts"), {
+      recursive: true,
+    });
+    for (const [file, text] of Object.entries({
+      "package.json": '{ "type": "module" }',
+      ...files,
+    })) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), text);
+    }
+    return root;
+  }
+
+  const library = (name: string, more = {}) =>
+    JSON.stringify({ name, version: "1.2.3", ...more });
+
+  it("passes over a stray file, a folder with no manifest and a private package", () => {
+    const root = madeUpRepo({
+      "packages/.DS_Store": "not a folder",
+      "packages/leftover/dist/index.js": "",
+      "packages/data/package.json": library("@orchard/data"),
+      "packages/tools/package.json": library("tools", { private: true }),
+    });
+    writeManifest({
+      dependencies: { "@orchard/data": "workspace:*", tools: "workspace:*" },
+    });
+
+    const { status, output } = run(
+      process.execPath,
+      [path.join(root, "scripts", "use-published-libs.ts"), app],
+      root,
+      // Set by the `pnpm run` that these tests are started by.
+      cleanEnv({ INIT_CWD: root }),
+    );
+
+    expect(status, output).toBe(0);
+    expect(JSON.parse(manifestText()).dependencies).toEqual({
+      "@orchard/data": "^1.2.3",
+      tools: "workspace:*",
+    });
   });
 });

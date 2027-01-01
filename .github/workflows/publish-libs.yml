@@ -28,7 +28,8 @@ jobs:
         with:
           node-version: 26.13.1
       - run: pnpm install --frozen-lockfile
-      # Says what is missing, and skips the rest, where either is not set.
+      # Says why not, and skips the rest, where either is not set or a library
+      # has not been released yet.
       - name: Check the publish settings
         id: config
         env:
