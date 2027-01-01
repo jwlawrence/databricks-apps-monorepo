@@ -35,6 +35,7 @@
     "check:deploy-isolation": "node scripts/check-deploy-isolation.ts",
     "check:agent-diff": "node scripts/check-agent-diff.ts",
     "check:changesets": "node scripts/check-changesets.ts",
+    "check:publish-config": "node scripts/check-publish-config.ts",
     "publish:libs": "node scripts/publish-libs.ts",
     "use:published-libs": "node scripts/use-published-libs.ts"
   }
