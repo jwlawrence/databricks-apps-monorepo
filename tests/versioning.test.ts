@@ -117,7 +117,13 @@ describe("a changelog the version run writes", () => {
 
     const { status, output } = run(
       path.join(repo, "node_modules/.bin/biome"),
-      ["ci", "--vcs-enabled=false", "packages/ui"],
+      [
+        "ci",
+        "--vcs-enabled=false",
+        // The changelog alone: the copy's manifests are written by this test.
+        "--no-errors-on-unmatched",
+        "packages/ui/CHANGELOG.md",
+      ],
       root,
     );
 
