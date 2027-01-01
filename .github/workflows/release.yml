@@ -36,7 +36,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1
-      - run: pnpm install --frozen-lockfile
+      # This job can write to the repo, so no dependency's install script runs in
+      # it; the version run needs none.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       # No publish script: publishing is the other job's, which cannot write to
       # the repo. With no changeset to release this does nothing. The release PR
       # it opens triggers no other workflow: push an empty commit to it, or
