@@ -8,7 +8,12 @@
  * and PR_HEAD_REPO, beside the GITHUB_REPOSITORY that every run has.
  */
 import { spawnSync } from "node:child_process";
-import { type Change, isChangeset, judgeChangesets } from "./changesets.ts";
+import {
+  type Change,
+  isChangeset,
+  judgeChangesets,
+  STATUSES,
+} from "./changesets.ts";
 import { repo } from "./cli.ts";
 import { listLibraries } from "./libraries.ts";
 
@@ -31,6 +36,9 @@ function git(...args: string[]): string {
   return result.stdout;
 }
 
+const isStatus = (text: string | undefined): text is Change["status"] =>
+  STATUSES.some((status) => status === text);
+
 /** What the commits of this branch change, since it left `base`. */
 function changesSince(base: string): Change[] {
   const fields = git(
@@ -43,10 +51,11 @@ function changesSince(base: string): Change[] {
   ).split("\0");
   const changes: Change[] = [];
   for (let i = 0; i + 1 < fields.length; i += 2) {
-    changes.push({
-      status: fields[i] as string,
-      path: fields[i + 1] as string,
-    });
+    const [status, path] = fields.slice(i, i + 2);
+    if (!isStatus(status) || path === undefined) {
+      stop(`git diff listed a change that cannot be read: ${status} ${path}`);
+    }
+    changes.push({ status, path });
   }
   return changes;
 }

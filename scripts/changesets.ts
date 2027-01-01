@@ -1,14 +1,21 @@
 /**
  * Whether a PR that changes a library says what kind of change it is: a library
  * is published from its changesets alone, so a change without one would reach
- * `main` and never be released. `check-changesets.ts` gathers the input.
+ * `main` and never be released. So would a change whose changeset a later PR
+ * deletes, which only the release PR may do. `check-changesets.ts` gathers the
+ * input.
  */
 import type { Library as Published } from "./libraries.ts";
 
-/** A file the PR changes, as `git diff --name-status --no-renames` lists it. */
+/**
+ * What `git diff --name-status --no-renames` can say of a file between two
+ * commits: added, modified, deleted, or changed in type (to or from a link).
+ */
+export const STATUSES = ["A", "M", "D", "T"] as const;
+
+/** A file the PR changes, as that command lists it. */
 export interface Change {
-  /** `A` added, `M` modified, `D` deleted. */
-  status: string;
+  status: (typeof STATUSES)[number];
   /** From the root of the repo. */
   path: string;
 }
@@ -66,6 +73,9 @@ function namedBy(text: string): string[] | undefined {
   return names;
 }
 
+const isDeletedChangeset = ({ status, path }: Change) =>
+  status === "D" && isChangeset(path);
+
 /**
  * The release PR consumes the changesets, so it adds none. A branch name is
  * anyone's to choose, so it must also look like a version run: changesets gone,
@@ -76,9 +86,7 @@ function isReleasePr(input: Input, libraryChanges: string[]): boolean {
   return (
     sameRepo &&
     headRef === RELEASE_BRANCH &&
-    input.changes.some(
-      ({ status, path }) => status === "D" && isChangeset(path),
-    ) &&
+    input.changes.some(isDeletedChangeset) &&
     libraryChanges.every((path) =>
       /^packages\/[^/]+\/(package\.json|CHANGELOG\.md)$/.test(path),
     )
@@ -118,7 +126,16 @@ export function judgeChangesets(input: Input): Verdict {
     .filter((path) =>
       changed.some(({ folder }) => path.startsWith(`${folder}/`)),
     );
-  if (!noRelease && !isReleasePr(input, libraryChanges)) {
+  const releasePr = isReleasePr(input, libraryChanges);
+  // Whatever else the PR adds: an empty changeset does not speak for these.
+  if (!releasePr) {
+    for (const { path } of input.changes.filter(isDeletedChangeset)) {
+      problems.push(
+        `${path} is deleted, so what it says would never be released. Restore it: only the release PR removes changesets.`,
+      );
+    }
+  }
+  if (!noRelease && !releasePr) {
     const missing = changed
       .map(({ name }) => name)
       .filter((name) => !named.has(name));

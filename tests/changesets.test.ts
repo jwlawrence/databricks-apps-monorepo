@@ -157,6 +157,30 @@ describe("a change that touches no library", () => {
   });
 });
 
+// Only the release PR consumes them. Deleted otherwise, what it said would
+// never be released.
+describe("a changeset the PR deletes", () => {
+  it.each([
+    ["on its own", [], []],
+    [
+      "beside a change to the library",
+      [modified("packages/data/src/a.ts")],
+      [],
+    ],
+    ["with an empty one added", [], [empty]],
+    ["with another that names the library", [], [uiPatch]],
+  ])("fails %s, and names the file", (_, changes, changesets) => {
+    const verdict = judge([...changes, deleted(dataMinor.file)], changesets);
+
+    expect(verdict.pass).toBe(false);
+    expect(verdict.message).toContain(dataMinor.file);
+  });
+
+  it("passes where it is the folder's readme", () => {
+    expect(judge([deleted(".changeset/README.md")]).pass).toBe(true);
+  });
+});
+
 // A changeset the version run cannot use would break the release after merging.
 describe("a changeset the PR adds", () => {
   it.each([
@@ -303,6 +327,16 @@ describe("pnpm run check:changesets <base-ref>", () => {
     expect(release.status, release.output).toBe(0);
     expect(check(["main"], { ...env, PR_HEAD_REPO: "fork/r" }).status).toBe(1);
     expect(check(["main"]).status).toBe(1);
+  });
+
+  it("fails a PR that deletes a changeset waiting on the base", () => {
+    rmSync(path.join(root, dataMinor.file));
+    commit("drop it");
+
+    const result = check(["main"]);
+
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain(dataMinor.file);
   });
 
   // The PR checkout is a merge commit, fetched two deep.
