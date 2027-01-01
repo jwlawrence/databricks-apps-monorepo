@@ -272,6 +272,12 @@ describe("which tasks an edit selects, with the tests split", () => {
     },
   );
 
+  // The version run's test reads it. No task reads a changeset in the repo.
+  it("an edit to the Changesets configuration selects the scripts' tests", () => {
+    expect(editing(".changeset/config.json")).toEqual([SCRIPTS]);
+    expect(editing(".changeset/first-release-ui.md")).toEqual([]);
+  });
+
   it("an edit to the Biome configuration selects the scripts' tests", () => {
     expect(
       selected(() => repo.edit("biome.json", (text) => `${text}\n`)),

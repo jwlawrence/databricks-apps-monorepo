@@ -24,6 +24,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Two deep: on a PR the checkout is its merge with the base branch,
+          # and the changeset check compares with that first parent.
+          fetch-depth: 2
       # Takes the pnpm version from `packageManager` in package.json.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -32,6 +35,15 @@ jobs:
           node-version: 26.13.1
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # A PR that changes a library has to say what kind of change it is. The
+      # release PR is exempt, and is known by its head branch and repo, passed
+      # through the environment because a branch name is the author's text.
+      - name: Changesets
+        if: github.event_name == 'pull_request'
+        env:
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: pnpm run check:changesets HEAD^1
       # The task cache, restored here and saved in the last step. An entry
       # cannot be rewritten, so the key names the commit (on a PR, its merge
       # with the base branch) and each saves one. `restore-keys` takes the

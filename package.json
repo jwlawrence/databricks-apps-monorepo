@@ -5,6 +5,7 @@
   "packageManager": "pnpm@12.19.0",
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
+    "@changesets/cli": "^3.2.0",
     "@types/node": "^26.6.12",
     "lefthook": "^2.3.3",
     "tsdown": "0.20.3",
@@ -33,6 +34,7 @@
     "mark:app": "node scripts/mark-app.ts",
     "check:deploy-isolation": "node scripts/check-deploy-isolation.ts",
     "check:agent-diff": "node scripts/check-agent-diff.ts",
+    "check:changesets": "node scripts/check-changesets.ts",
     "publish:libs": "node scripts/publish-libs.ts",
     "use:published-libs": "node scripts/use-published-libs.ts"
   }
