@@ -2,7 +2,7 @@
  * Whether the release workflow publishes. The owner sets the registry's address
  * and a token on the repo, and until both are there the publish step is skipped,
  * which makes the workflow safe to merge before anything is configured. The
- * token is required here, as the workflow has nothing else to sign in with;
+ * workflow requires the token, even where a vendor sign-in step is added to it;
  * `publish-libs.ts` itself does without one. It is skipped, too, until every
  * library has been released once. `check-publish-config.ts` gathers the input.
  */
