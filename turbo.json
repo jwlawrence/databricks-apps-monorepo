@@ -100,6 +100,7 @@
         "tsconfig.json",
         "vitest.config.ts",
         "biome.json",
+        ".changeset/config.json",
         ".gitignore",
         "pnpm-workspace.yaml",
         "apps/*/package.json",

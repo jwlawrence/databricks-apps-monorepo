@@ -1,0 +1,138 @@
+/**
+ * Whether a PR that changes a library says what kind of change it is: a library
+ * is published from its changesets alone, so a change without one would reach
+ * `main` and never be released. `check-changesets.ts` gathers the input.
+ */
+
+/** A file the PR changes, as `git diff --name-status --no-renames` lists it. */
+export interface Change {
+  /** `A` added, `M` modified, `D` deleted. */
+  status: string;
+  /** From the root of the repo. */
+  path: string;
+}
+
+export interface Changeset {
+  /** `.changeset/<name>.md` */
+  file: string;
+  text: string;
+}
+
+export interface Library {
+  name: string;
+  /** `packages/<name>` */
+  folder: string;
+}
+
+export interface PullRequest {
+  headRef: string;
+  /** The head branch is in this repo, not in a fork. */
+  sameRepo: boolean;
+}
+
+export interface Input {
+  libraries: Library[];
+  changes: Change[];
+  /** Those in the PR's tree, its own and the ones waiting on the base branch. */
+  changesets: Changeset[];
+  pullRequest: PullRequest;
+}
+
+export interface Verdict {
+  pass: boolean;
+  message: string;
+}
+
+/** The branch the Changesets action keeps the release PR on. */
+const RELEASE_BRANCH = "changeset-release/main";
+
+export const isChangeset = (file: string) =>
+  /^\.changeset\/(?!README\.md$)[^/.][^/]*\.md$/.test(file);
+
+/**
+ * The packages a changeset names, or nothing when it cannot be read. This takes
+ * the form `changeset add` writes, one `"name": kind` to a line, and refuses
+ * the rest of what YAML would allow.
+ */
+function namedBy(text: string): string[] | undefined {
+  const frontMatter = /^\s*---\r?\n([\s\S]*?)^---\s*$/m.exec(text)?.[1];
+  if (frontMatter === undefined) return undefined;
+  const names: string[] = [];
+  for (const line of frontMatter.split("\n")) {
+    if (!line.trim()) continue;
+    const release =
+      /^(["']?)([^"'\s:]+)\1:\s*(major|minor|patch|none)\s*$/.exec(line);
+    if (!release?.[2]) return undefined;
+    names.push(release[2]);
+  }
+  return names;
+}
+
+/**
+ * The release PR consumes the changesets, so it adds none. A branch name is
+ * anyone's to choose, so it must also look like a version run: changesets gone,
+ * and nothing in a library but its manifest and changelog.
+ */
+function isReleasePr(input: Input, libraryChanges: string[]): boolean {
+  const { headRef, sameRepo } = input.pullRequest;
+  return (
+    sameRepo &&
+    headRef === RELEASE_BRANCH &&
+    input.changes.some(
+      ({ status, path }) => status === "D" && isChangeset(path),
+    ) &&
+    libraryChanges.every((path) =>
+      /^packages\/[^/]+\/(package\.json|CHANGELOG\.md)$/.test(path),
+    )
+  );
+}
+
+export function judgeChangesets(input: Input): Verdict {
+  const names = input.libraries.map(({ name }) => name);
+  const added = new Set(
+    input.changes
+      .filter(({ status, path }) => status === "A" && isChangeset(path))
+      .map(({ path }) => path),
+  );
+
+  const problems: string[] = [];
+  const named = new Set<string>();
+  let noRelease = false;
+  for (const { file, text } of input.changesets) {
+    if (!added.has(file)) continue;
+    const releases = namedBy(text);
+    if (!releases) {
+      problems.push(`${file} cannot be read as a changeset.`);
+      continue;
+    }
+    if (releases.length === 0) noRelease = true;
+    for (const name of releases) {
+      if (names.includes(name)) named.add(name);
+      else problems.push(`${file} names ${name}, which is not a library.`);
+    }
+  }
+
+  const changed = input.libraries.filter(({ folder }) =>
+    input.changes.some(({ path }) => path.startsWith(`${folder}/`)),
+  );
+  const libraryChanges = input.changes
+    .map(({ path }) => path)
+    .filter((path) =>
+      changed.some(({ folder }) => path.startsWith(`${folder}/`)),
+    );
+  if (!noRelease && !isReleasePr(input, libraryChanges)) {
+    const missing = changed
+      .map(({ name }) => name)
+      .filter((name) => !named.has(name));
+    if (missing.length > 0) {
+      problems.push(
+        `Changed without a changeset: ${missing.join(", ")}.`,
+        "Add one with `pnpm changeset`, or `pnpm changeset --empty` if no release is needed, and commit it.",
+      );
+    }
+  }
+
+  return problems.length > 0
+    ? { pass: false, message: problems.join("\n") }
+    : { pass: true, message: "Changesets: nothing missing." };
+}
