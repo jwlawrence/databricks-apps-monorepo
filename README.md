@@ -416,12 +416,16 @@ and moved:
    the app's `workspace:` ranges on the two libraries with `^<version>`, the
    versions in this checkout. It edits the app's `package.json` and nothing
    else. Before the first release it writes `^0.0.0`, which is never published.
-2. In the app, add an `.npmrc` that names the registry, for everything or for
-   the scope:
+2. In the app, add an `.npmrc` that names the registry. The tested form sends
+   everything through it, which needs a registry that passes other packages on
+   from the public one:
 
    ```ini
+   registry=<url>
    @orchard:registry=<url>
    ```
+
+   The second line alone, with the public registry for the rest, is untried.
 
 3. Add a `pnpm-workspace.yaml` to the app that allows the install scripts of
    `@databricks/appkit`, `@databricks/appkit-ui`, `esbuild` and `protobufjs`

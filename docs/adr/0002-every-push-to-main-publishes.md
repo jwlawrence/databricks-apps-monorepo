@@ -5,11 +5,13 @@ thing that publishes the libraries. The release workflow instead runs its
 publish step on every push to `main`. The step publishes each library version
 the registry does not have, so on most pushes it does nothing.
 
-A publish tied to the release PR's merge is lost when that one run cannot
-publish: the registry is not configured yet (the likely state at the first
-release), the registry is down, or the run fails. Nothing would then publish
-that version until someone ran the command by hand with the token. Publishing
-on every push makes the next push retry it.
+The merge of a release PR may not be the run that publishes it. That run
+cannot publish when the registry is not configured yet (the likely state at the
+first release), when the registry is down or the run fails, or when another
+changeset landed beside the release so that the run has a release PR open
+again. A publish tied to that one merge would then be lost until someone ran
+the command by hand with the token. Publishing on every push makes the next
+push retry it.
 
 The cost is that the publish step no longer knows a release was intended, so
 the guarantee moves to the other end: **only the release PR may change a
@@ -24,10 +26,6 @@ changelog.
 
 - **Publish only on the release PR's merge.** What the spec asked for. Rejected
   for the lost publish above.
-- **Publish on every push, and check again at publish time** that the version
-  came from a release PR. Not done: there is nothing on `main` to check it
-  against but the history, and the PR check already covers it where the repo
-  settings below hold.
 
 ## Consequences
 
@@ -35,6 +33,7 @@ changelog.
   set: the changeset check must be required on `main`, and direct pushes to
   `main` must be blocked. Without them a version can reach `main`, and the
   registry, with no release PR.
+- Nothing checks again at publish time that a version came from a release PR.
 - The check runs the pull request's own copy of the script. A PR that edits
   `scripts/changesets.ts` or the workflow can weaken it, so such a PR needs a
   reviewer's eye; the check is not a control by itself.
