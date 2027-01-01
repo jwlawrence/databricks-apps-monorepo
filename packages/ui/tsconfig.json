@@ -5,7 +5,12 @@
     "allowImportingTsExtensions": true,
     "lib": ["es2022", "dom", "dom.iterable"],
     "types": [],
-    "noEmit": true
+    "noEmit": true,
+    // The build writes each declaration file from its source file alone, so
+    // exports state their types. The root TypeScript has no compiler API for
+    // tsdown to infer them with.
+    "declaration": true,
+    "isolatedDeclarations": true
   },
   "include": ["src"]
 }

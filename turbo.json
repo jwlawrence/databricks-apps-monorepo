@@ -55,6 +55,11 @@
       "inputs": ["$TURBO_DEFAULT$", "!*.md"],
       "outputs": ["dist/**"]
     },
+    "@orchard/ui#build": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "!*.md"],
+      "outputs": ["dist/**"]
+    },
     // Vitest takes its configuration from the project's own folder or not at
     // all, so the root vitest.config.ts is in no project's key.
     "test": {

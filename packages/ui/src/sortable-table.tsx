@@ -8,7 +8,7 @@ import {
   TableHeader,
   TableRow,
 } from "@databricks/appkit-ui/react";
-import { type ReactNode, useState } from "react";
+import { type JSX, type ReactNode, useState } from "react";
 import { type Sort, type SortableValue, sortRows } from "./sort-rows.ts";
 
 export type { SortableValue };
@@ -48,7 +48,7 @@ export function SortableTable<Row extends Record<keyof Row, SortableValue>>({
   columns,
   getRowKey,
   caption,
-}: SortableTableProps<Row>) {
+}: SortableTableProps<Row>): JSX.Element {
   const [sort, setSort] = useState<Sort<Row> | null>(null);
   const shown = sort ? sortRows(rows, sort) : rows;
 

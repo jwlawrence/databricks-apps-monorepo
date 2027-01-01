@@ -51,6 +51,7 @@ describe("which tasks an edit selects", () => {
       ]),
       ...projects("packages").map((name) => `${name}#typecheck`),
       "@orchard/data#build",
+      "@orchard/ui#build",
     ];
 
     expect(Object.keys(repo.tasks(names)).sort()).toEqual(expected.sort());
@@ -71,33 +72,42 @@ describe("which tasks an edit selects", () => {
       ...APPS.flatMap((app) => [`${app}#build`, `${app}#typecheck`]),
     ]);
   });
+  it("an edit to the UI package selects it and the apps that import it", () => {
+    expect(
+      selectedBy(() => repo.edit("packages/ui/src/index.ts", comment)),
+    ).toEqual([
+      "@orchard/ui#build",
+      "@orchard/ui#typecheck",
+      ...APPS.flatMap((app) => [`${app}#build`, `${app}#typecheck`]),
+    ]);
+  });
 });
 
 // A library's build is for publishing. Apps compile its source in, so adding
 // one moved no app task's hash. Comparing with and without the `build` script
 // would not show it: the manifest is a file of the library, which every app is
 // keyed by. So the build task is changed instead.
-it("no app task waits for the library build or is keyed by it", () => {
-  const before = repo.tasks(names);
-  expect(before["@orchard/data#build"]).toBeDefined();
-  // Each app task waits for its own transit node and for nothing else.
-  for (const app of APPS) {
-    for (const name of names) {
-      expect(before[`${app}#${name}`]?.dependencies).toEqual([
-        `${app}#transit`,
-      ]);
+it.each(["@orchard/data#build", "@orchard/ui#build"])(
+  "no app task waits for %s or is keyed by it",
+  (library) => {
+    const before = repo.tasks(names);
+    expect(before[library]).toBeDefined();
+    // Each app task waits for its own transit node and for nothing else.
+    for (const app of APPS) {
+      for (const name of names) {
+        expect(before[`${app}#${name}`]?.dependencies).toEqual([
+          `${app}#transit`,
+        ]);
+      }
     }
-  }
 
-  repo.edit("turbo.json", (text) =>
-    text.replace(
-      '"@orchard/data#build": {',
-      '"@orchard/data#build": { "env": ["MADE_UP"],',
-    ),
-  );
+    repo.edit("turbo.json", (text) =>
+      text.replace(`"${library}": {`, `"${library}": { "env": ["MADE_UP"],`),
+    );
 
-  expect(changed(before, repo.tasks(names))).toEqual(["@orchard/data#build"]);
-});
+    expect(changed(before, repo.tasks(names))).toEqual([library]);
+  },
+);
 
 describe("which tasks an edit selects, with the tests split", () => {
   // Every task `pnpm run check` runs through the runner.
@@ -193,11 +203,14 @@ describe("which tasks an edit selects, with the tests split", () => {
     expect(editing("templates/orchard-app/package.json")).toContain(FOLDER);
   });
 
-  it("an edit to the library's build configuration selects its build", () => {
-    expect(editing("packages/data/tsdown.config.ts")).toContain(
-      "@orchard/data#build",
-    );
-  });
+  it.each(["data", "ui"])(
+    "an edit to the %s library's build configuration selects its build",
+    (library) => {
+      expect(editing(`packages/${library}/tsdown.config.ts`)).toContain(
+        `@orchard/${library}#build`,
+      );
+    },
+  );
 
   it("by the branch's changes, an app's README selects nothing", () => {
     repo.branch();
@@ -318,6 +331,8 @@ describe("which tasks an edit selects, with the tests split", () => {
           "packages/ui/node_modules/.vite/results.json",
           "packages/data/dist/index.js",
           "packages/data/dist/index.d.ts",
+          "packages/ui/dist/index.js",
+          "packages/ui/dist/theme.css",
           ".turbo/turbo-test.log",
           "build/apps/cider-tally/build-info.json",
         ]) {
