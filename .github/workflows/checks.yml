@@ -46,7 +46,7 @@ jobs:
           path: .turbo/cache
           key: turbo-${{ runner.os }}-${{ github.sha }}
           restore-keys: turbo-${{ runner.os }}-
-      # On `main` only: this test installs a built app from the public
+      # On `main` only: this task's tests install apps from the public
       # registry, so it is run even when nothing it reads changed, to notice
       # breakage upstream. On its own, because `--force` applies to every task
       # named; `check` then restores the result.
