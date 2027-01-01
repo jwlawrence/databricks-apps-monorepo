@@ -5,14 +5,17 @@
   "packageManager": "pnpm@12.19.0",
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
+    "@changesets/cli": "^3.2.0",
     "@types/node": "^26.6.12",
     "lefthook": "^2.3.3",
+    "tsdown": "0.20.3",
     "turbo": "2.11.18",
     "typescript": "^7.1.2",
+    "verdaccio": "7.2.1",
     "vitest": "^5.1.2"
   },
   "scripts": {
-    "check": "pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build:apps",
+    "check": "pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build:libs && pnpm run build:apps",
     "lint": "biome ci",
     "format": "biome check --write",
     "typecheck": "pnpm run turbo run typecheck:root typecheck",
@@ -20,6 +23,7 @@
     "test": "pnpm run turbo run test:scripts test:app-folder test",
     "test:scripts": "vitest run --dir tests --exclude \"**/*app-folder.test.ts\"",
     "test:app-folder": "vitest run --dir tests app-folder.test.ts",
+    "build:libs": "pnpm run turbo run build --filter=\"./packages/*\"",
     "build:apps": "NODE_ENV=production pnpm run turbo run build --filter=\"./apps/*\"",
     "turbo": "TURBO_TELEMETRY_DISABLED=1 TURBO_ENV_MODE=strict TASK_NODE_VERSION=$(node --version) turbo",
     "prepare": "lefthook install",
@@ -29,6 +33,10 @@
     "rollback:app": "node scripts/rollback-app.ts",
     "mark:app": "node scripts/mark-app.ts",
     "check:deploy-isolation": "node scripts/check-deploy-isolation.ts",
-    "check:agent-diff": "node scripts/check-agent-diff.ts"
+    "check:agent-diff": "node scripts/check-agent-diff.ts",
+    "check:changesets": "node scripts/check-changesets.ts",
+    "check:publish-config": "node scripts/check-publish-config.ts",
+    "publish:libs": "node scripts/publish-libs.ts",
+    "use:published-libs": "node scripts/use-published-libs.ts"
   }
 }

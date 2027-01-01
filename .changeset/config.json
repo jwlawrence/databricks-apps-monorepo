@@ -1,0 +1,11 @@
+{
+  "changelog": "@changesets/cli/changelog",
+  "format": false,
+  "commit": false,
+  "fixed": [],
+  "linked": [],
+  "access": "restricted",
+  "baseBranch": "main",
+  "privatePackages": { "version": false, "tag": false },
+  "ignore": []
+}

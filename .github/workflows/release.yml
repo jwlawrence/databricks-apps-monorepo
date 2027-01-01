@@ -1,0 +1,67 @@
+# Releases the libraries in `packages/`. While changesets are waiting on `main`,
+# this keeps a release PR open that shows the version bumps and changelog
+# entries they make; only that PR changes a version. Every push to `main` then
+# publishes what the registry does not have yet, which is nothing unless a
+# version is new. Publishing is skipped until the owner sets, on the repo, the
+# variable ORCHARD_REGISTRY and the secret ORCHARD_TOKEN, and until the first
+# release PR is merged.
+name: Release
+
+# Merged code only: nothing from a PR runs with these permissions or the token.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+# One run at a time, so that two never publish at once, and every push waits its
+# turn rather than replacing the one pending.
+concurrency:
+  group: release
+  queue: max
+
+jobs:
+  release-pr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # To push the release PR's branch, and to open and update the PR.
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+      # This job can write to the repo, so no dependency's install script runs in
+      # it; the version run needs none.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      # No publish script: publishing is the other job's, which cannot write to
+      # the repo. With no changeset to release this does nothing. The release PR
+      # it opens triggers no other workflow: push an empty commit to it, or
+      # close and reopen it, to have it checked.
+      # It takes the job's token by its `github-token` input, which defaults
+      # to `github.token`; a GITHUB_TOKEN variable does not configure it.
+      - uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
+
+  publish:
+    needs: release-pr
+    # On every push, with no condition of its own: a release PR's merge may not
+    # be the run that publishes it, where publishing failed or was not set up,
+    # or another changeset landed beside it. A version the registry already has
+    # is not published again. What makes this safe is the changeset check of the
+    # checks workflow (`check:changesets`): it fails any other PR that changes a
+    # library's version, so a new one reaches `main` by the release PR alone.
+    permissions:
+      contents: read
+    # A workflow of its own so that the address can be passed as a secret. A
+    # step's `env` is printed in the log, which is public, and a variable is not
+    # hidden there; what a called workflow receives as a secret is, from the
+    # start of its job.
+    uses: ./.github/workflows/publish-libs.yml
+    secrets:
+      registry: ${{ vars.ORCHARD_REGISTRY }}
+      token: ${{ secrets.ORCHARD_TOKEN }}

@@ -33,7 +33,7 @@ describe("which tasks an edit selects", () => {
 
   // The runner skips a project that lacks the script without saying so, so the
   // projects are read from the folders, not from the runner.
-  it("every app has a build and a type check, every package a type check", () => {
+  it("every app has a build and a type check, every package a type check, every library a build", () => {
     const projects = (folder: string): string[] =>
       readdirSync(path.join(repo.root, folder)).map(
         (name) =>
@@ -50,6 +50,8 @@ describe("which tasks an edit selects", () => {
         `${app}#typecheck`,
       ]),
       ...projects("packages").map((name) => `${name}#typecheck`),
+      "@orchard/data#build",
+      "@orchard/ui#build",
     ];
 
     expect(Object.keys(repo.tasks(names)).sort()).toEqual(expected.sort());
@@ -65,39 +67,47 @@ describe("which tasks an edit selects", () => {
     expect(
       selectedBy(() => repo.edit("packages/data/src/index.ts", comment)),
     ).toEqual([
+      "@orchard/data#build",
       "@orchard/data#typecheck",
+      ...APPS.flatMap((app) => [`${app}#build`, `${app}#typecheck`]),
+    ]);
+  });
+  it("an edit to the UI package selects it and the apps that import it", () => {
+    expect(
+      selectedBy(() => repo.edit("packages/ui/src/index.ts", comment)),
+    ).toEqual([
+      "@orchard/ui#build",
+      "@orchard/ui#typecheck",
       ...APPS.flatMap((app) => [`${app}#build`, `${app}#typecheck`]),
     ]);
   });
 });
 
-it("a build task in a shared package is not one an app task waits for or is keyed by", () => {
-  // Giving the package the script is an edit to the package, so it selects the
-  // apps as any other does. What the build task then is must not matter to them.
-  repo.edit("packages/data/package.json", (text) => {
-    const manifest = JSON.parse(text);
-    manifest.scripts.build = "tsc --noEmit";
-    return JSON.stringify(manifest, null, 2);
-  });
-  const before = repo.tasks(names);
-  // Each app task waits for its own transit node and for nothing else.
-  for (const app of APPS) {
-    for (const name of names) {
-      expect(before[`${app}#${name}`]?.dependencies).toEqual([
-        `${app}#transit`,
-      ]);
+// A library's build is for publishing. Apps compile its source in, so adding
+// one moved no app task's hash. Comparing with and without the `build` script
+// would not show it: the manifest is a file of the library, which every app is
+// keyed by. So the build task is changed instead.
+it.each(["@orchard/data#build", "@orchard/ui#build"])(
+  "no app task waits for %s or is keyed by it",
+  (library) => {
+    const before = repo.tasks(names);
+    expect(before[library]).toBeDefined();
+    // Each app task waits for its own transit node and for nothing else.
+    for (const app of APPS) {
+      for (const name of names) {
+        expect(before[`${app}#${name}`]?.dependencies).toEqual([
+          `${app}#transit`,
+        ]);
+      }
     }
-  }
 
-  repo.edit("turbo.json", (text) =>
-    text.replace(
-      '"tasks": {',
-      '"tasks": { "@orchard/data#build": { "outputs": ["built/**"] },',
-    ),
-  );
-  const after = repo.tasks(names);
-  expect(changed(before, after)).toEqual(["@orchard/data#build"]);
-});
+    repo.edit("turbo.json", (text) =>
+      text.replace(`"${library}": {`, `"${library}": { "env": ["MADE_UP"],`),
+    );
+
+    expect(changed(before, repo.tasks(names))).toEqual([library]);
+  },
+);
 
 describe("which tasks an edit selects, with the tests split", () => {
   // Every task `pnpm run check` runs through the runner.
@@ -157,7 +167,7 @@ describe("which tasks an edit selects, with the tests split", () => {
   it("an edit to the data package selects it, the apps and the app folder test", () => {
     expect(editing("packages/data/src/index.ts")).toEqual([
       FOLDER,
-      ...of("@orchard/data", "test", "typecheck"),
+      ...of("@orchard/data", "build", "test", "typecheck"),
       ...APPS.flatMap((app) => of(app, "build", "test", "typecheck")),
     ]);
   });
@@ -174,11 +184,54 @@ describe("which tasks an edit selects, with the tests split", () => {
   it.each([
     `apps/${app}/README.md`,
     `apps/${app}/NOTES.md`,
-    "packages/data/README.md",
-    "packages/ui/README.md",
+    "packages/data/NOTES.md",
+    "packages/ui/GLOSSARY.md",
+    // Neither ships, though both are named much like one that does.
+    "packages/data/RELEASING.md",
+    "packages/ui/CHANGES.md",
   ])("an edit to %s, a project's documentation, selects nothing", (file) => {
     expect(editing(file)).toEqual([]);
   });
+
+  // A library's README and changelog ship in its package, and the package test
+  // looks at what is packed.
+  it.each([
+    "packages/data/README.md",
+    "packages/ui/README.md",
+    "packages/data/CHANGELOG.md",
+    "packages/ui/CHANGELOG.md",
+  ])("an edit to %s, which ships, selects the app folder test only", (file) => {
+    expect(editing(file)).toEqual([FOLDER]);
+  });
+
+  // The folder test's inputs name what is in a library's root, file by file.
+  it.each([
+    "packages/data/package.json",
+    "packages/data/tsconfig.json",
+    "packages/ui/tsdown.config.ts",
+    "packages/ui/.gitignore",
+    "packages/ui/LICENSE",
+    "packages/ui/src/theme.css",
+  ])("an edit to %s selects the app folder test", (file) => {
+    // A new line only: a manifest takes no comment.
+    expect(selected(() => repo.edit(file, (text) => `${text}\n`))).toContain(
+      FOLDER,
+    );
+  });
+
+  // The package test checks that it is private.
+  it("an edit to a template's manifest selects the app folder test", () => {
+    expect(editing("templates/orchard-app/package.json")).toContain(FOLDER);
+  });
+
+  it.each(["data", "ui"])(
+    "an edit to the %s library's build configuration selects its build",
+    (library) => {
+      expect(editing(`packages/${library}/tsdown.config.ts`)).toContain(
+        `@orchard/${library}#build`,
+      );
+    },
+  );
 
   it("by the branch's changes, an app's README selects nothing", () => {
     repo.branch();
@@ -240,6 +293,12 @@ describe("which tasks an edit selects, with the tests split", () => {
     },
   );
 
+  // The version run's test reads it. No task reads a changeset in the repo.
+  it("an edit to the Changesets configuration selects the scripts' tests", () => {
+    expect(editing(".changeset/config.json")).toEqual([SCRIPTS]);
+    expect(editing(".changeset/first-release-ui.md")).toEqual([]);
+  });
+
   it("an edit to the Biome configuration selects the scripts' tests", () => {
     expect(
       selected(() => repo.edit("biome.json", (text) => `${text}\n`)),
@@ -297,6 +356,10 @@ describe("which tasks an edit selects, with the tests split", () => {
           "apps/cider-tally/client/.DS_Store",
           "tests/.DS_Store",
           "packages/ui/node_modules/.vite/results.json",
+          "packages/data/dist/index.js",
+          "packages/data/dist/index.d.ts",
+          "packages/ui/dist/index.js",
+          "packages/ui/dist/theme.css",
           ".turbo/turbo-test.log",
           "build/apps/cider-tally/build-info.json",
         ]) {

@@ -46,6 +46,20 @@
       "inputs": ["$TURBO_DEFAULT$", "!*.md", ".env*", "client/.env*"],
       "outputs": ["dist/**", "client/dist/**"]
     },
+    // A library's build, which is for publishing: no app task depends on it, as
+    // apps compile the library's source in. It has its own entry, one for each
+    // library, because it takes no NODE_ENV: what is published does not depend
+    // on the shell. Its build configuration is a file of the package.
+    "@orchard/data#build": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "!*.md"],
+      "outputs": ["dist/**"]
+    },
+    "@orchard/ui#build": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "!*.md"],
+      "outputs": ["dist/**"]
+    },
     // Vitest takes its configuration from the project's own folder or not at
     // all, so the root vitest.config.ts is in no project's key.
     "test": {
@@ -86,6 +100,7 @@
         "tsconfig.json",
         "vitest.config.ts",
         "biome.json",
+        ".changeset/config.json",
         ".gitignore",
         "pnpm-workspace.yaml",
         "apps/*/package.json",
@@ -99,7 +114,14 @@
     "//#test:app-folder": {
       "inputs": [
         "apps/**",
-        "packages/**",
+        // A library's folders, and the files in its root that are named here.
+        // Not `packages/**`, which would take every Markdown file in the root,
+        // and an exclusion cannot spare two of them. Of those, README.md and
+        // CHANGELOG.md ship in the package, as a LICENSE would.
+        "packages/*/*/**/*",
+        "packages/*/{README,CHANGELOG}.md",
+        "packages/*/*.{json,ts,js,mjs,cjs,css}",
+        "packages/*/{LICENSE,.gitignore}",
         // What the .gitignore files of the repo and the apps leave out.
         "!{apps,packages}/**/node_modules/**",
         "!{apps,packages}/**/{dist,build,.databricks,.turbo}/**",
@@ -108,7 +130,9 @@
         "!{apps,packages}/**/.env*",
         "!{apps,packages}/**/{*.tsbuildinfo,.DS_Store}",
         // Documentation: see the top of `tasks`.
-        "!{apps,packages}/*/*.md",
+        "!apps/*/*.md",
+        // The package test checks that an app made from one is private.
+        "templates/*/package.json",
         "scripts/**",
         "!scripts/**/*.md",
         "tests/**/*app-folder.test.ts",

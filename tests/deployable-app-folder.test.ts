@@ -5,6 +5,7 @@
  */
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -47,7 +48,7 @@ beforeAll(() => {
  * Runs the public build command with an empty Databricks CLI config, so a
  * signed-in profile on this machine cannot stand in for "needs no credentials".
  */
-function buildApp(name: string) {
+function buildApp(name: string, env: Record<string, string> = {}) {
   const scratch = mkdtempSync(path.join(tmpdir(), "seam1-config-"));
   const config = emptyDatabricksConfig(scratch);
   try {
@@ -55,7 +56,7 @@ function buildApp(name: string) {
       "pnpm",
       ["run", "build:app", name],
       copyRoot,
-      cleanEnv({ DATABRICKS_CONFIG_FILE: config }),
+      cleanEnv({ DATABRICKS_CONFIG_FILE: config, ...env }),
     );
   } finally {
     rmSync(scratch, { recursive: true, force: true });
@@ -143,6 +144,40 @@ describe.each(APPS)("the deployable app folder of %s", (app) => {
       const second = buildInfoOf(folder);
       expect(second.buildHash).toBe(first.buildHash);
       expect(second.builtAt > first.builtAt).toBe(true);
+    },
+    5 * MINUTE,
+  );
+
+  // The app compiles the libraries' source in: what is built of them to be
+  // published is nothing to it, whether it is there or not.
+  it(
+    "gets the same build hash with the libraries' built output present",
+    () => {
+      const built = ["data", "ui"].map((library) =>
+        path.join(copyRoot, "packages", library, "dist"),
+      );
+      for (const dist of built) expect(existsSync(dist)).toBe(false);
+      const without = buildInfoOf(folder).buildHash;
+
+      const libraries = run("pnpm", ["run", "build:libs"], copyRoot);
+      expect(libraries.status, libraries.output).toBe(0);
+      for (const dist of built) expect(existsSync(dist)).toBe(true);
+      // The built components name the same classes as their source, so by
+      // themselves they cannot show whether the theme scans them. This file
+      // names one that no source does.
+      writeFileSync(
+        path.join(copyRoot, "packages/ui/dist/probe.js"),
+        'export const probe = "w-[1234px]";\n',
+      );
+      // Forced: restored from the task cache, the app would not be built again.
+      const { status, output } = buildApp(app, { TURBO_FORCE: "true" });
+      expect(status, output).toBe(0);
+      expect(output).toContain("cache bypass, force executing");
+      expect(textOf(path.join(folder, "client/dist"), ".css")).not.toContain(
+        "1234px",
+      );
+      expect(buildInfoOf(folder).buildHash).toBe(without);
+      for (const dist of built) rmSync(dist, { recursive: true });
     },
     5 * MINUTE,
   );
