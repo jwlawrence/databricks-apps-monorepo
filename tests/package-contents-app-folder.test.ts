@@ -233,11 +233,13 @@ describe("@orchard/ui, packed with pnpm", () => {
   });
 
   it("accepts any patch of the AppKit UI minor the apps pin, and no other minor", () => {
-    const apps = readdirSync(path.join(repo, "apps")).map(
-      (name) =>
-        json(path.join(repo, "apps", name, "package.json")).dependencies[
-          "@databricks/appkit-ui"
-        ] as string,
+    const apps = ["apps", "templates"].flatMap((folder) =>
+      readdirSync(path.join(repo, folder)).map(
+        (name) =>
+          json(path.join(repo, folder, name, "package.json")).dependencies[
+            "@databricks/appkit-ui"
+          ] as string,
+      ),
     );
     // In the repo the pins stay exact, and all on one version.
     const [pin = ""] = apps;
@@ -252,98 +254,121 @@ describe("@orchard/ui, packed with pnpm", () => {
     ).toBe(`~${major}.${minor}.0`);
   });
 
-  it("is ES modules whose components a consumer renders", () => {
-    write(
-      "../ui-consumer/use.mjs",
-      [
-        'import { AppHeader, SortableTable } from "@orchard/ui";',
-        'import { createElement } from "react";',
-        'import { renderToStaticMarkup } from "react-dom/server";',
-        'console.log(renderToStaticMarkup(createElement(AppHeader, { title: "Pears" })));',
-        "console.log(renderToStaticMarkup(createElement(SortableTable, {",
-        '  rows: [{ id: "Conference" }],',
-        '  columns: [{ key: "id", header: "Variety" }],',
-        "  getRowKey: (row) => row.id,",
-        "})));",
-        "",
-      ].join("\n"),
-    );
-    // Bundled first, as a consumer's build does: AppKit UI's own files are
-    // not ones Node loads as they are.
-    mustRun(
-      path.join(copyRoot, "node_modules/.bin/tsdown"),
-      ["use.mjs", "--no-config", "--platform", "node", "--out-dir", "bundled"],
-      consumer,
-    );
-    const markup = mustRun(process.execPath, ["bundled/use.mjs"], consumer);
-    expect(markup).toContain("Orchard Apps");
-    expect(markup).toContain("Pears");
-    expect(markup).toContain("Conference");
-  });
+  it(
+    "is ES modules whose components a consumer renders",
+    () => {
+      write(
+        "../ui-consumer/use.mjs",
+        [
+          'import { AppHeader, SortableTable } from "@orchard/ui";',
+          'import { createElement } from "react";',
+          'import { renderToStaticMarkup } from "react-dom/server";',
+          'console.log(renderToStaticMarkup(createElement(AppHeader, { title: "Pears" })));',
+          "console.log(renderToStaticMarkup(createElement(SortableTable, {",
+          '  rows: [{ id: "Conference" }],',
+          '  columns: [{ key: "id", header: "Variety" }],',
+          "  getRowKey: (row) => row.id,",
+          "})));",
+          "",
+        ].join("\n"),
+      );
+      // Bundled first, as a consumer's build does: AppKit UI's own files are
+      // not ones Node loads as they are.
+      mustRun(
+        path.join(copyRoot, "node_modules/.bin/tsdown"),
+        [
+          "use.mjs",
+          "--no-config",
+          "--platform",
+          "node",
+          "--out-dir",
+          "bundled",
+        ],
+        consumer,
+      );
+      const markup = mustRun(process.execPath, ["bundled/use.mjs"], consumer);
+      expect(markup).toContain("Orchard Apps");
+      expect(markup).toContain("Pears");
+      expect(markup).toContain("Conference");
+    },
+    MINUTE,
+  );
 
-  it("type-checks in a consumer", () => {
-    write(
-      "../ui-consumer/use.ts",
-      [
-        'import { AppHeader, SortableTable } from "@orchard/ui";',
-        'AppHeader({ title: "Pears" });',
-        "// @ts-expect-error: the props are typed, not `any`.",
-        "AppHeader({});",
-        "SortableTable({",
-        '  rows: [{ id: "Conference" }],',
-        "  // @ts-expect-error: a column is a property of the rows.",
-        '  columns: [{ key: "noSuchColumn", header: "Variety" }],',
-        "  getRowKey: (row) => row.id,",
-        "});",
-        "",
-      ].join("\n"),
-    );
-    write(
-      "../ui-consumer/tsconfig.json",
-      JSON.stringify({
-        compilerOptions: {
-          strict: true,
-          module: "preserve",
-          noEmit: true,
-          types: [],
-          lib: ["es2022", "dom"],
-          skipLibCheck: true,
-        },
-        files: ["use.ts"],
-      }),
-    );
-    mustRun(
-      path.join(copyRoot, "node_modules/.bin/tsc"),
-      ["-p", "tsconfig.json"],
-      consumer,
-    );
-  });
+  it(
+    "type-checks in a consumer",
+    () => {
+      write(
+        "../ui-consumer/use.ts",
+        [
+          'import { AppHeader, SortableTable } from "@orchard/ui";',
+          'AppHeader({ title: "Pears" });',
+          "// @ts-expect-error: the props are typed, not `any`.",
+          "AppHeader({});",
+          "SortableTable({",
+          '  rows: [{ id: "Conference" }],',
+          "  // @ts-expect-error: a column is a property of the rows.",
+          '  columns: [{ key: "noSuchColumn", header: "Variety" }],',
+          "  getRowKey: (row) => row.id,",
+          "});",
+          "",
+        ].join("\n"),
+      );
+      write(
+        "../ui-consumer/tsconfig.json",
+        JSON.stringify({
+          compilerOptions: {
+            strict: true,
+            module: "preserve",
+            noEmit: true,
+            types: [],
+            lib: ["es2022", "dom"],
+            skipLibCheck: true,
+          },
+          files: ["use.ts"],
+        }),
+      );
+      mustRun(
+        path.join(copyRoot, "node_modules/.bin/tsc"),
+        ["-p", "tsconfig.json"],
+        consumer,
+      );
+    },
+    MINUTE,
+  );
 
   // `source(none)` turns off Tailwind's own scanning, so a class in the output
   // was found by the theme's directive, in the files beside it.
-  it("has a theme that puts its components' classes in a consumer's styles", () => {
-    write(
-      "../ui-consumer/styles.mjs",
-      [
-        'import { createRequire } from "node:module";',
-        `const app = createRequire(${JSON.stringify(path.join(copyRoot, "apps/harvest-board/package.json"))});`,
-        'const tailwind = app("@tailwindcss/postcss");',
-        'const postcss = createRequire(app.resolve("@tailwindcss/postcss"))("postcss");',
-        "const styles = [",
-        "  '@import \"tailwindcss\" source(none);',",
-        "  '@import \"@orchard/ui/theme.css\";',",
-        '].join("\\n");',
-        "const built = await postcss([tailwind({ base: import.meta.dirname })])",
-        '  .process(styles, { from: "styles.css" });',
-        "console.log(built.css);",
-        "",
-      ].join("\n"),
-    );
-    const css = mustRun(process.execPath, ["styles.mjs"], consumer);
-    // Used by the header, the table's sort buttons and nothing else here.
-    expect(css).toContain(".bg-\\(--orchard-brand\\)");
-    expect(css).toContain(".-ml-3");
-  });
+  it(
+    "has a theme that puts its components' classes in a consumer's styles",
+    () => {
+      write(
+        "../ui-consumer/styles.mjs",
+        [
+          'import { createRequire } from "node:module";',
+          `const app = createRequire(${JSON.stringify(path.join(copyRoot, "apps/harvest-board/package.json"))});`,
+          'const tailwind = app("@tailwindcss/postcss");',
+          'const postcss = createRequire(app.resolve("@tailwindcss/postcss"))("postcss");',
+          "const styles = [",
+          "  '@import \"tailwindcss\" source(none);',",
+          "  '@import \"@orchard/ui/theme.css\";',",
+          '].join("\\n");',
+          "const built = await postcss([tailwind({ base: import.meta.dirname })])",
+          '  .process(styles, { from: "styles.css" });',
+          "console.log(built.css);",
+          "",
+        ].join("\n"),
+      );
+      // A consumer ignores where the package is and where its files are, and
+      // Tailwind has to scan them all the same.
+      mustRun("git", ["init", "--quiet"], consumer);
+      write("../ui-consumer/.gitignore", "node_modules/\ndist/\n");
+      const css = mustRun(process.execPath, ["styles.mjs"], consumer);
+      // Used by the header, the table's sort buttons and nothing else here.
+      expect(css).toContain(".bg-\\(--orchard-brand\\)");
+      expect(css).toContain(".-ml-3");
+    },
+    MINUTE,
+  );
 });
 
 describe("the library build", () => {
