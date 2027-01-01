@@ -47,6 +47,10 @@ const MINUTE = 60_000;
  * cannot have from anywhere else: pnpm stops an install at a dependency with an
  * install script that is not listed. The workspace's `overrides` are not here,
  * as the app installs and builds without them.
+ *
+ * To this pnpm adds, by itself, `minimumReleaseAgeExclude` for the versions of
+ * the libraries it installs while they are under a day old. A later install
+ * from the lockfile needs those lines, so the developer keeps them.
  */
 const WORKSPACE_SETTINGS = `allowBuilds:
   "@databricks/appkit": true
@@ -196,16 +200,31 @@ beforeAll(async () => {
   // The copy's packages came from this machine's store, and pnpm has to be
   // told that when it is given another home folder.
   const store = mustRun("pnpm", ["store", "path"], repo, process.env).trim();
-  const publishing = freshEnv({
+  const publishing = {
     pnpm_config_store_dir: store,
     ORCHARD_REGISTRY: registry,
-    ORCHARD_TOKEN: await registryToken(),
-  });
+  };
   // Whoever publishes may have a registry set for the scope already. The one
   // the command is given has to win: nothing listens at this one.
-  const npmrc = path.join(publishing.HOME as string, ".npmrc");
+  const npmrc = path.join(freshEnv().HOME as string, ".npmrc");
   writeFileSync(npmrc, "@orchard:registry=http://127.0.0.1:1/\n");
-  mustRun("pnpm", ["run", "publish:libs"], copy.root, publishing);
+  // First with no token, which this registry refuses. A token would send the
+  // scope to the right address by itself, and so hide where it goes without.
+  const refused = run(
+    "pnpm",
+    ["run", "publish:libs"],
+    copy.root,
+    freshEnv(publishing),
+  );
+  expect(refused.status, refused.output).not.toBe(0);
+  expect(refused.output).toContain(new URL(registry).host);
+  expect(refused.output).not.toContain("127.0.0.1:1/");
+  mustRun(
+    "pnpm",
+    ["run", "publish:libs"],
+    copy.root,
+    freshEnv({ ...publishing, ORCHARD_TOKEN: await registryToken() }),
+  );
   rmSync(npmrc);
 
   app = path.join(scratch, APP);
