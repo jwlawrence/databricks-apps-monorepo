@@ -68,7 +68,10 @@ export const isChangeset = (file: string) =>
  * package, and refuses the rest of what YAML would allow.
  */
 function kindsIn(text: string): { name: string; kind: string }[] | undefined {
-  const frontMatter = /^\s*---\r?\n([\s\S]*?)^---\s*$/m.exec(text)?.[1];
+  // The file opens with the front matter, in whole lines: Changesets takes it
+  // from the first `---` it finds anywhere, which words before it can hold.
+  const frontMatter =
+    /^\s*---[ \t]*\r?\n((?:[^\n]*\n)*?)---[ \t]*(?:\r?\n|$)/.exec(text)?.[1];
   if (frontMatter === undefined) return undefined;
   const names: { name: string; kind: string }[] = [];
   // Braces are the empty changeset, and only by themselves.

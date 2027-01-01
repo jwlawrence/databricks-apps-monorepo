@@ -323,6 +323,11 @@ describe("a changeset the PR adds", () => {
     // Changesets cannot read these either, so the version run would stop.
     ["braces beside a release", '---\n{}\n"@orchard/ui": patch\n---\n'],
     ["braces twice", "---\n{}\n{}\n---\n"],
+    // Changesets takes its front matter from the first `---` it finds.
+    [
+      "words before the front matter",
+      'Words --- first\n---\n"@orchard/data": patch\n---\n',
+    ],
     ["a scoped name with no quotes", "---\n@orchard/ui: patch\n---\n"],
     ["no space before the kind", '---\n"@orchard/ui":patch\n---\n'],
     [
@@ -379,11 +384,17 @@ describe("a changeset the check can read", () => {
     `\t${data}`,
   ];
 
+  // Around the front matter. Changesets looks for the first `---` anywhere,
+  // in the middle of a line too.
+  const befores = ["", "\n\n", "Words first.\n", "Words --- first\n", "  "];
+  const afters = ["\n\nWhat changed.\n", "\n", "", " \n---\n", "x\n---\n"];
+
   it.each(
-    frontMatters.flatMap((frontMatter) => [
-      [`---\n${frontMatter}\n---\n\nWhat changed.\n`],
-      [`---\n${frontMatter}\n---\n`],
-    ]),
+    frontMatters.flatMap((frontMatter) =>
+      befores.flatMap((before) =>
+        afters.map((after) => [`${before}---\n${frontMatter}\n---${after}`]),
+      ),
+    ),
   )("can be read by Changesets too: %j", (text) => {
     const readable = !judgeChangesets({
       libraries: [...libraries, library("orchard-data")].map((each) =>
