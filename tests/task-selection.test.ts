@@ -33,7 +33,7 @@ describe("which tasks an edit selects", () => {
 
   // The runner skips a project that lacks the script without saying so, so the
   // projects are read from the folders, not from the runner.
-  it("every app has a build and a type check, every package a type check", () => {
+  it("every app has a build and a type check, every package a type check, every library a build", () => {
     const projects = (folder: string): string[] =>
       readdirSync(path.join(repo.root, folder)).map(
         (name) =>
@@ -50,6 +50,7 @@ describe("which tasks an edit selects", () => {
         `${app}#typecheck`,
       ]),
       ...projects("packages").map((name) => `${name}#typecheck`),
+      "@orchard/data#build",
     ];
 
     expect(Object.keys(repo.tasks(names)).sort()).toEqual(expected.sort());
@@ -65,21 +66,20 @@ describe("which tasks an edit selects", () => {
     expect(
       selectedBy(() => repo.edit("packages/data/src/index.ts", comment)),
     ).toEqual([
+      "@orchard/data#build",
       "@orchard/data#typecheck",
       ...APPS.flatMap((app) => [`${app}#build`, `${app}#typecheck`]),
     ]);
   });
 });
 
-it("a build task in a shared package is not one an app task waits for or is keyed by", () => {
-  // Giving the package the script is an edit to the package, so it selects the
-  // apps as any other does. What the build task then is must not matter to them.
-  repo.edit("packages/data/package.json", (text) => {
-    const manifest = JSON.parse(text);
-    manifest.scripts.build = "tsc --noEmit";
-    return JSON.stringify(manifest, null, 2);
-  });
+// A library's build is for publishing. Apps compile its source in, so adding
+// one moved no app task's hash. Comparing with and without the `build` script
+// would not show it: the manifest is a file of the library, which every app is
+// keyed by. So the build task is changed instead.
+it("no app task waits for the library build or is keyed by it", () => {
   const before = repo.tasks(names);
+  expect(before["@orchard/data#build"]).toBeDefined();
   // Each app task waits for its own transit node and for nothing else.
   for (const app of APPS) {
     for (const name of names) {
@@ -91,12 +91,12 @@ it("a build task in a shared package is not one an app task waits for or is keye
 
   repo.edit("turbo.json", (text) =>
     text.replace(
-      '"tasks": {',
-      '"tasks": { "@orchard/data#build": { "outputs": ["built/**"] },',
+      '"@orchard/data#build": {',
+      '"@orchard/data#build": { "env": ["MADE_UP"],',
     ),
   );
-  const after = repo.tasks(names);
-  expect(changed(before, after)).toEqual(["@orchard/data#build"]);
+
+  expect(changed(before, repo.tasks(names))).toEqual(["@orchard/data#build"]);
 });
 
 describe("which tasks an edit selects, with the tests split", () => {
@@ -157,7 +157,7 @@ describe("which tasks an edit selects, with the tests split", () => {
   it("an edit to the data package selects it, the apps and the app folder test", () => {
     expect(editing("packages/data/src/index.ts")).toEqual([
       FOLDER,
-      ...of("@orchard/data", "test", "typecheck"),
+      ...of("@orchard/data", "build", "test", "typecheck"),
       ...APPS.flatMap((app) => of(app, "build", "test", "typecheck")),
     ]);
   });
@@ -174,10 +174,29 @@ describe("which tasks an edit selects, with the tests split", () => {
   it.each([
     `apps/${app}/README.md`,
     `apps/${app}/NOTES.md`,
-    "packages/data/README.md",
-    "packages/ui/README.md",
+    "packages/data/NOTES.md",
+    "packages/ui/GLOSSARY.md",
   ])("an edit to %s, a project's documentation, selects nothing", (file) => {
     expect(editing(file)).toEqual([]);
+  });
+
+  // A library's README ships in its package, and the package test looks for it.
+  it.each(["packages/data/README.md", "packages/ui/README.md"])(
+    "an edit to %s, which ships, selects the app folder test only",
+    (file) => {
+      expect(editing(file)).toEqual([FOLDER]);
+    },
+  );
+
+  // The package test checks that it is private.
+  it("an edit to a template's manifest selects the app folder test", () => {
+    expect(editing("templates/orchard-app/package.json")).toContain(FOLDER);
+  });
+
+  it("an edit to the library's build configuration selects its build", () => {
+    expect(editing("packages/data/tsdown.config.ts")).toContain(
+      "@orchard/data#build",
+    );
   });
 
   it("by the branch's changes, an app's README selects nothing", () => {
@@ -297,6 +316,8 @@ describe("which tasks an edit selects, with the tests split", () => {
           "apps/cider-tally/client/.DS_Store",
           "tests/.DS_Store",
           "packages/ui/node_modules/.vite/results.json",
+          "packages/data/dist/index.js",
+          "packages/data/dist/index.d.ts",
           ".turbo/turbo-test.log",
           "build/apps/cider-tally/build-info.json",
         ]) {

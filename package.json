@@ -7,12 +7,13 @@
     "@biomejs/biome": "^2.6.12",
     "@types/node": "^26.6.12",
     "lefthook": "^2.3.3",
+    "tsdown": "0.20.3",
     "turbo": "2.11.18",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   },
   "scripts": {
-    "check": "pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build:apps",
+    "check": "pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build:libs && pnpm run build:apps",
     "lint": "biome ci",
     "format": "biome check --write",
     "typecheck": "pnpm run turbo run typecheck:root typecheck",
@@ -20,6 +21,7 @@
     "test": "pnpm run turbo run test:scripts test:app-folder test",
     "test:scripts": "vitest run --dir tests --exclude \"**/*app-folder.test.ts\"",
     "test:app-folder": "vitest run --dir tests app-folder.test.ts",
+    "build:libs": "pnpm run turbo run build --filter=\"./packages/*\"",
     "build:apps": "NODE_ENV=production pnpm run turbo run build --filter=\"./apps/*\"",
     "turbo": "TURBO_TELEMETRY_DISABLED=1 TURBO_ENV_MODE=strict TASK_NODE_VERSION=$(node --version) turbo",
     "prepare": "lefthook install",
