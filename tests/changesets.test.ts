@@ -205,6 +205,8 @@ describe("a changeset the PR edits", () => {
     ["names no library any more", "---\n---\n"],
     ["names another library in its place", uiPatch.text],
     ["cannot be read", "What changed.\n"],
+    // Changesets consumes such a one and raises no version.
+    ["turns the release into none", '---\n"@orchard/data": none\n---\n'],
     [
       "names a package that is not a library",
       '---\n"@orchard/data": minor\n"left-pad": patch\n---\n',
@@ -231,6 +233,21 @@ describe("a changeset the PR edits", () => {
     ],
   ])("passes when it %s", (_, text) => {
     expect(edit(text).message).toBe("Changesets: nothing missing.");
+  });
+
+  it("passes when a library it named for no release is still so named", () => {
+    const none = '---\n"@orchard/data": none\n---\n';
+
+    expect(
+      judgeChangesets({
+        libraries,
+        changes: [modified(dataMinor.file)],
+        changesets: [
+          { file: dataMinor.file, text: `${none}\nWords.\n`, baseText: none },
+        ],
+        pullRequest: { headRef: "some-branch", sameRepo: true },
+      }).pass,
+    ).toBe(true);
   });
 });
 

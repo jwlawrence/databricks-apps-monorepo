@@ -62,23 +62,33 @@ export const isChangeset = (file: string) =>
   /^\.changeset\/(?!README\.md$)[^/.][^/]*\.md$/.test(file);
 
 /**
- * The packages a changeset names, or nothing when it cannot be read. This takes
+ * The packages a changeset names, each with the kind of release it asks for,
+ * or nothing when it cannot be read. This takes
  * the form `changeset add` writes, one `"name": kind` to a line, or `{}` for no
  * package, and refuses the rest of what YAML would allow.
  */
-function namedBy(text: string): string[] | undefined {
+function kindsIn(text: string): { name: string; kind: string }[] | undefined {
   const frontMatter = /^\s*---\r?\n([\s\S]*?)^---\s*$/m.exec(text)?.[1];
   if (frontMatter === undefined) return undefined;
-  const names: string[] = [];
+  const names: { name: string; kind: string }[] = [];
   for (const line of frontMatter.split("\n")) {
     if (!line.trim() || line.trim() === "{}") continue;
     const release =
       /^(["']?)([^"'\s:]+)\1:\s*(major|minor|patch|none)\s*$/.exec(line);
-    if (!release?.[2]) return undefined;
-    names.push(release[2]);
+    if (!release?.[2] || !release[3]) return undefined;
+    names.push({ name: release[2], kind: release[3] });
   }
   return names;
 }
+
+/**
+ * The libraries a changeset raises the version of. `none` raises nothing:
+ * Changesets consumes such a line and leaves the version as it is.
+ */
+const releasedBy = (text: string) =>
+  (kindsIn(text) ?? [])
+    .filter(({ kind }) => kind !== "none")
+    .map(({ name }) => name);
 
 const isDeletedChangeset = ({ status, path }: Change) =>
   status === "D" && isChangeset(path);
@@ -126,7 +136,7 @@ export function judgeChangesets(input: Input): Verdict {
   let noRelease = false;
   for (const { file, text, baseText } of input.changesets) {
     if (!isChangeset(file)) continue;
-    const releases = namedBy(text);
+    const releases = kindsIn(text)?.map(({ name }) => name);
     if (!releases) {
       problems.push(`${file} cannot be read as a changeset.`);
       continue;
@@ -138,12 +148,12 @@ export function judgeChangesets(input: Input): Verdict {
     }
     // One the PR edits speaks for what it already did, not for this PR.
     if (!added.has(file)) {
-      const dropped = (namedBy(baseText ?? "") ?? []).filter(
-        (name) => names.includes(name) && !releases.includes(name),
+      const dropped = releasedBy(baseText ?? "").filter(
+        (name) => names.includes(name) && !releasedBy(text).includes(name),
       );
       if (dropped.length > 0) {
         problems.push(
-          `${file} no longer names ${dropped.join(", ")}, so that change would never be released. Name it again: an edit to a changeset keeps every library it named.`,
+          `${file} no longer releases ${dropped.join(", ")}, so that change would never be released. Put it back: an edit to a changeset keeps every library it releases.`,
         );
       }
       continue;
