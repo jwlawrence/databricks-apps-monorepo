@@ -1,6 +1,7 @@
 /**
  * Seam: consumer, end to end. The libraries are published, with the command a
- * release uses, to a registry that exists only for this test. A copy of an app
+ * release uses, to a registry that exists only for this test, and then once
+ * more, as every push to `main` does. A copy of an app
  * then leaves the workspace, is switched to the published versions with the
  * command a developer uses, and is installed from that registry and built.
  *
@@ -66,6 +67,8 @@ let scratch: string;
 let registry: string;
 /** The app's folder, outside the workspace. */
 let app: string;
+/** Publishes once more, as it was published, from the same copy of the repo. */
+let publishAgain: () => ReturnType<typeof run>;
 
 async function freePort(): Promise<number> {
   const server = createServer();
@@ -219,12 +222,10 @@ beforeAll(async () => {
   expect(refused.status, refused.output).not.toBe(0);
   expect(refused.output).toContain(new URL(registry).host);
   expect(refused.output).not.toContain("127.0.0.1:1/");
-  mustRun(
-    "pnpm",
-    ["run", "publish:libs"],
-    copy.root,
-    freshEnv({ ...publishing, ORCHARD_TOKEN: await registryToken() }),
-  );
+  const signedIn = { ...publishing, ORCHARD_TOKEN: await registryToken() };
+  publishAgain = () =>
+    run("pnpm", ["run", "publish:libs"], copy.root, freshEnv(signedIn));
+  mustRun("pnpm", ["run", "publish:libs"], copy.root, freshEnv(signedIn));
   rmSync(npmrc);
 
   app = path.join(scratch, APP);
@@ -343,6 +344,34 @@ describe("an app outside the workspace, on the published libraries", () => {
     5 * MINUTE,
   );
 });
+
+/** What the registry holds of a library: its versions and their tarballs. */
+async function publishedVersions(library: string) {
+  const answer = await ask(`${registry}/@orchard%2f${library}`);
+  const { versions } = (await answer.json()) as {
+    versions: Record<string, { dist: { integrity: string } }>;
+  };
+  return Object.entries(versions).map(([version, { dist }]) => [
+    version,
+    dist.integrity,
+  ]);
+}
+
+// The release workflow publishes on every push to `main`, released or not.
+it(
+  "publishes nothing, and succeeds, when the registry has the versions",
+  async () => {
+    const all = () => Promise.all(LIBRARIES.map(publishedVersions));
+    const before = await all();
+    for (const versions of before) expect(versions).toHaveLength(1);
+
+    const again = publishAgain();
+
+    expect(again.status, again.output).toBe(0);
+    expect(await all()).toEqual(before);
+  },
+  5 * MINUTE,
+);
 
 // The command above is for an app that leaves. Inside, the libraries are at head.
 it("leaves the template on workspace dependencies", () => {
