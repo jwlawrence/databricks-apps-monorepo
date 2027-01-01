@@ -2,8 +2,9 @@
  * Whether a PR leaves releasing to the release PR. A PR that changes a library
  * says what kind of change it is: a library is published from its changesets
  * alone, so a change without one would reach `main` and never be released. So
- * would a change whose changeset a later PR deletes. And every push to `main`
- * publishes the version in each manifest, so only the release PR changes one.
+ * would a change whose changeset a later PR deletes or empties. And every push
+ * to `main` publishes the version in each manifest, so only the release PR
+ * changes one.
  * `check-changesets.ts` gathers the input.
  */
 import type { Library as Published } from "./libraries.ts";
@@ -25,6 +26,8 @@ export interface Changeset {
   /** `.changeset/<name>.md` */
   file: string;
   text: string;
+  /** What it said on the base branch, when the PR edits one waiting there. */
+  baseText?: string;
 }
 
 /** A library as the PR leaves it. */
@@ -121,18 +124,32 @@ export function judgeChangesets(input: Input): Verdict {
   const problems: string[] = [];
   const named = new Set<string>();
   let noRelease = false;
-  for (const { file, text } of input.changesets) {
-    if (!added.has(file)) continue;
+  for (const { file, text, baseText } of input.changesets) {
+    if (!isChangeset(file)) continue;
     const releases = namedBy(text);
     if (!releases) {
       problems.push(`${file} cannot be read as a changeset.`);
       continue;
     }
-    if (releases.length === 0) noRelease = true;
     for (const name of releases) {
-      if (names.includes(name)) named.add(name);
-      else problems.push(`${file} names ${name}, which is not a library.`);
+      if (!names.includes(name)) {
+        problems.push(`${file} names ${name}, which is not a library.`);
+      }
     }
+    // One the PR edits speaks for what it already did, not for this PR.
+    if (!added.has(file)) {
+      const dropped = (namedBy(baseText ?? "") ?? []).filter(
+        (name) => names.includes(name) && !releases.includes(name),
+      );
+      if (dropped.length > 0) {
+        problems.push(
+          `${file} no longer names ${dropped.join(", ")}, so that change would never be released. Name it again: an edit to a changeset keeps every library it named.`,
+        );
+      }
+      continue;
+    }
+    if (releases.length === 0) noRelease = true;
+    for (const name of releases) named.add(name);
   }
 
   const changed = input.libraries.filter(({ folder }) =>

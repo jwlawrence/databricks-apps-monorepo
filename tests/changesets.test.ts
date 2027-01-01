@@ -190,6 +190,50 @@ describe("a changeset the PR deletes", () => {
   });
 });
 
+// A pending changeset is a promise to release. Edited, it still makes it.
+describe("a changeset the PR edits", () => {
+  /** The verdict on a PR that leaves `dataMinor` reading `text`. */
+  const edit = (text: string) =>
+    judgeChangesets({
+      libraries,
+      changes: [modified(dataMinor.file)],
+      changesets: [{ file: dataMinor.file, text, baseText: dataMinor.text }],
+      pullRequest: { headRef: "some-branch", sameRepo: true },
+    });
+
+  it.each([
+    ["names no library any more", "---\n---\n"],
+    ["names another library in its place", uiPatch.text],
+    ["cannot be read", "What changed.\n"],
+    [
+      "names a package that is not a library",
+      '---\n"@orchard/data": minor\n"left-pad": patch\n---\n',
+    ],
+  ])("fails when it %s, and names the file", (_, text) => {
+    const verdict = edit(text);
+
+    expect(verdict.pass).toBe(false);
+    expect(verdict.message).toContain(dataMinor.file);
+  });
+
+  it.each([
+    [
+      "says it in other words",
+      '---\n"@orchard/data": minor\n---\n\nBetter words.\n',
+    ],
+    [
+      "changes the kind of release",
+      '---\n"@orchard/data": patch\n---\n\nWhat changed.\n',
+    ],
+    [
+      "names one more library",
+      '---\n"@orchard/data": minor\n"@orchard/ui": patch\n---\n',
+    ],
+  ])("passes when it %s", (_, text) => {
+    expect(edit(text).message).toBe("Changesets: nothing missing.");
+  });
+});
+
 // Every push to `main` publishes the version in the manifest.
 describe("a library's version", () => {
   const raised = [library("data", "0.2.0", "0.1.0"), library("ui")];
@@ -402,6 +446,16 @@ describe("pnpm run check:changesets <base-ref>", () => {
   it("fails a PR that deletes a changeset waiting on the base", () => {
     rmSync(path.join(root, dataMinor.file));
     commit("drop it");
+
+    const result = check(["main"]);
+
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain(dataMinor.file);
+  });
+
+  it("fails a PR that empties a changeset waiting on the base", () => {
+    write(dataMinor.file, "---\n---\n");
+    commit("gut it");
 
     const result = check(["main"]);
 

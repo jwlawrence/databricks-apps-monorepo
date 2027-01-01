@@ -1,7 +1,7 @@
 /**
  * `pnpm run check:changesets <base-ref>` fails when a library changed since the
- * base ref without a changeset saying so, when a changeset was deleted, or when
- * a library's version changed (see `changesets.ts`). It judges commits only:
+ * base ref without a changeset saying so, when a changeset was deleted or no
+ * longer names a library it named, or when a library's version changed (see `changesets.ts`). It judges commits only:
  * what is not committed is not in a PR. Exit status: 0 pass, 1 fail, 2 nothing
  * judged.
  *
@@ -53,9 +53,8 @@ function librariesAt(commit: string) {
     });
 }
 
-/** The PR's libraries, each with the version it had where the PR left `base`. */
-function libraries(base: string): Library[] {
-  const fork = git("merge-base", base, "HEAD").trim();
+/** The PR's libraries, each with the version it had at `fork`, where the PR began. */
+function libraries(fork: string): Library[] {
   // By name, which is what the registry knows it by: a folder may move.
   const before = new Map(
     librariesAt(fork).map(({ name, version }) => [name, version]),
@@ -93,13 +92,19 @@ if (!base || rest.length > 0) {
   stop("Usage: pnpm run check:changesets <base-ref>");
 }
 
+const fork = git("merge-base", base, "HEAD").trim();
 const changes = changesSince(base);
 const verdict = judgeChangesets({
-  libraries: libraries(base),
+  libraries: libraries(fork),
   changes,
   changesets: changes
     .filter(({ status, path }) => status !== "D" && isChangeset(path))
-    .map(({ path: file }) => ({ file, text: git("show", `HEAD:${file}`) })),
+    .map(({ status, path: file }) => ({
+      file,
+      text: git("show", `HEAD:${file}`),
+      // Added, it was not there. Otherwise, what it said where the PR began.
+      ...(status !== "A" && { baseText: git("show", `${fork}:${file}`) }),
+    })),
   pullRequest: {
     headRef: process.env.PR_HEAD_REF ?? "",
     sameRepo:
