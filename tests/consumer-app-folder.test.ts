@@ -205,7 +205,8 @@ beforeAll(async () => {
   const store = mustRun("pnpm", ["store", "path"], repo, process.env).trim();
   const publishing = {
     pnpm_config_store_dir: store,
-    ORCHARD_REGISTRY: registry,
+    // With the slash at its end, as registries give their address.
+    ORCHARD_REGISTRY: `${registry}/`,
   };
   // Whoever publishes may have a registry set for the scope already. The one
   // the command is given has to win: nothing listens at this one.
@@ -255,6 +256,8 @@ beforeAll(async () => {
   git(app, "init", "--quiet");
 
   inApp("install");
+  // Against the declarations the libraries were published with.
+  inApp("run", "typecheck");
   inApp("run", "build");
 }, 20 * MINUTE);
 
