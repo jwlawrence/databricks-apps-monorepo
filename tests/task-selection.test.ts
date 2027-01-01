@@ -186,17 +186,38 @@ describe("which tasks an edit selects, with the tests split", () => {
     `apps/${app}/NOTES.md`,
     "packages/data/NOTES.md",
     "packages/ui/GLOSSARY.md",
+    // Neither ships, though both are named much like one that does.
+    "packages/data/RELEASING.md",
+    "packages/ui/CHANGES.md",
   ])("an edit to %s, a project's documentation, selects nothing", (file) => {
     expect(editing(file)).toEqual([]);
   });
 
-  // A library's README ships in its package, and the package test looks for it.
-  it.each(["packages/data/README.md", "packages/ui/README.md"])(
-    "an edit to %s, which ships, selects the app folder test only",
-    (file) => {
-      expect(editing(file)).toEqual([FOLDER]);
-    },
-  );
+  // A library's README and changelog ship in its package, and the package test
+  // looks at what is packed.
+  it.each([
+    "packages/data/README.md",
+    "packages/ui/README.md",
+    "packages/data/CHANGELOG.md",
+    "packages/ui/CHANGELOG.md",
+  ])("an edit to %s, which ships, selects the app folder test only", (file) => {
+    expect(editing(file)).toEqual([FOLDER]);
+  });
+
+  // The folder test's inputs name what is in a library's root, file by file.
+  it.each([
+    "packages/data/package.json",
+    "packages/data/tsconfig.json",
+    "packages/ui/tsdown.config.ts",
+    "packages/ui/.gitignore",
+    "packages/ui/LICENSE",
+    "packages/ui/src/theme.css",
+  ])("an edit to %s selects the app folder test", (file) => {
+    // A new line only: a manifest takes no comment.
+    expect(selected(() => repo.edit(file, (text) => `${text}\n`))).toContain(
+      FOLDER,
+    );
+  });
 
   // The package test checks that it is private.
   it("an edit to a template's manifest selects the app folder test", () => {

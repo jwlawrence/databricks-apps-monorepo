@@ -114,7 +114,14 @@
     "//#test:app-folder": {
       "inputs": [
         "apps/**",
-        "packages/**",
+        // A library's folders, and the files in its root that are named here.
+        // Not `packages/**`, which would take every Markdown file in the root,
+        // and an exclusion cannot spare two of them. Of those, README.md and
+        // CHANGELOG.md ship in the package, as a LICENSE would.
+        "packages/*/*/**/*",
+        "packages/*/{README,CHANGELOG}.md",
+        "packages/*/*.{json,ts,js,mjs,cjs,css}",
+        "packages/*/{LICENSE,.gitignore}",
         // What the .gitignore files of the repo and the apps leave out.
         "!{apps,packages}/**/node_modules/**",
         "!{apps,packages}/**/{dist,build,.databricks,.turbo}/**",
@@ -122,10 +129,8 @@
         "!apps/*/shared/appkit-types/serving.d.ts",
         "!{apps,packages}/**/.env*",
         "!{apps,packages}/**/{*.tsbuildinfo,.DS_Store}",
-        // Documentation: see the top of `tasks`. A library's README.md stays
-        // in, as it ships in the package and the package test looks for it.
+        // Documentation: see the top of `tasks`.
         "!apps/*/*.md",
-        "!packages/*/[!R]*.md",
         // The package test checks that an app made from one is private.
         "templates/*/package.json",
         "scripts/**",
