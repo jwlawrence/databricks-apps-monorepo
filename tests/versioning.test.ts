@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listApps } from "../scripts/apps.ts";
+import { judgeChangesets } from "../scripts/changesets.ts";
 import { cleanEnv, git, run } from "./repo-copy.ts";
 
 const repo = path.resolve(import.meta.dirname, "..");
@@ -102,5 +103,51 @@ describe("changeset version", () => {
         false,
       );
     }
+  });
+});
+
+// What an author commits is what the checks workflow has to be able to read.
+describe("changeset add", () => {
+  it.each([["--patch", "@orchard/ui", "--message", "A fix."], ["--empty"]])(
+    "writes a file the changeset check accepts (%s)",
+    (...args) => {
+      const { status, output } = run(changesetCli, ["add", ...args], root);
+      expect(status, output).toBe(0);
+      const [file, ...others] = readdirSync(path.join(root, ".changeset"))
+        .filter((name) => name.endsWith(".md"))
+        .map((name) => `.changeset/${name}`);
+      expect(others).toEqual([]);
+
+      const verdict = judgeChangesets({
+        libraries: [{ name: "@orchard/ui", folder: "packages/ui" }],
+        changes: [
+          { status: "M", path: "packages/ui/src/index.ts" },
+          { status: "A", path: file as string },
+        ],
+        changesets: [{ file: file as string, text: read(file as string) }],
+        pullRequest: { headRef: "work", sameRepo: true },
+      });
+
+      expect(verdict.pass, verdict.message).toBe(true);
+    },
+  );
+});
+
+// The pre-commit hook runs Biome over what is staged, and Biome reads the fence
+// of a changeset's front matter as a Markdown heading underline.
+describe("Biome, as the pre-commit hook runs it", () => {
+  it("leaves a changeset as it was written", () => {
+    const text = '---\n"@orchard/ui": patch\n---\n\nA fix.\n';
+    copy("biome.json");
+    write(".changeset/fix.md", text);
+
+    const { status, output } = run(
+      path.join(repo, "node_modules/.bin/biome"),
+      ["check", "--write", "--no-errors-on-unmatched", ".changeset/fix.md"],
+      root,
+    );
+
+    expect(status, output).toBe(0);
+    expect(read(".changeset/fix.md")).toBe(text);
   });
 });

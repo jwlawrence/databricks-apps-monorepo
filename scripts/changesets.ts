@@ -51,15 +51,15 @@ export const isChangeset = (file: string) =>
 
 /**
  * The packages a changeset names, or nothing when it cannot be read. This takes
- * the form `changeset add` writes, one `"name": kind` to a line, and refuses
- * the rest of what YAML would allow.
+ * the form `changeset add` writes, one `"name": kind` to a line, or `{}` for no
+ * package, and refuses the rest of what YAML would allow.
  */
 function namedBy(text: string): string[] | undefined {
   const frontMatter = /^\s*---\r?\n([\s\S]*?)^---\s*$/m.exec(text)?.[1];
   if (frontMatter === undefined) return undefined;
   const names: string[] = [];
   for (const line of frontMatter.split("\n")) {
-    if (!line.trim()) continue;
+    if (!line.trim() || line.trim() === "{}") continue;
     const release =
       /^(["']?)([^"'\s:]+)\1:\s*(major|minor|patch|none)\s*$/.exec(line);
     if (!release?.[2]) return undefined;

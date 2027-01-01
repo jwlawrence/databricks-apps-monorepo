@@ -10,7 +10,8 @@
     "includes": [
       "**",
       "!apps/*/appkit.plugins.json",
-      "!.claude/skills/*/SKILL.md"
+      "!.claude/skills/*/SKILL.md",
+      "!.changeset/*.md"
     ]
   },
   "formatter": {
