@@ -3,13 +3,15 @@
 A proof of concept: one pnpm monorepo as the home for several Databricks Apps,
 with shared packages for UI and data and each app deployed on its own. The
 full plan is the spec in GitHub issue #1. Per-app rollback, added afterwards, is
-the spec in issue #18.
+the spec in issue #18, and publishing the shared packages as versioned
+libraries is the spec in issue #30.
 
 This README is the POC's result. The [results](#results) come first, then how to
 repeat them, the evidence, and what the POC cannot show. How the parts fit
 together, with the deploy and rollback flows, is in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the terms used for builds and
-rollbacks are in [scripts/GLOSSARY.md](scripts/GLOSSARY.md).
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The terms used for builds and
+rollbacks are in [scripts/GLOSSARY.md](scripts/GLOSSARY.md), and those for
+libraries and releases in [packages/GLOSSARY.md](packages/GLOSSARY.md).
 
 ## Results
 
@@ -70,20 +72,24 @@ flowchart LR
 | `apps/harvest-board` | App 1: AppKit, the shared header and the data in the shared table.    |
 | `apps/cider-tally`   | App 2: AppKit, the shared header and a row count, no table.           |
 | `templates/*`        | Sources for `databricks apps init`, not workspace members.            |
-| `packages/*`         | Shared packages the apps import.                                      |
+| `packages/*`         | Shared packages the apps import, also published as libraries.         |
 | `packages/data`      | `@orchard/data`: hard-coded rows, no data services.                   |
 | `packages/ui`        | `@orchard/ui`: shared theme, header and sortable table.               |
-| `.github/workflows`  | CI: `pnpm run check` on PRs and `main`.                               |
+| `.github/workflows`  | CI: `pnpm run check` on PRs and `main`; the libraries' release.       |
+| `.changeset/`        | Changesets waiting to be released, and the Changesets configuration.  |
 | `scripts/`           | Behind `build:app`, `deploy:app`, `rollback:app`, `mark:app`, checks. |
 | `tests/`             | Tests of the folder, scripts, diff check and lint rule.               |
 | `docs/`              | The architecture doc, decision records, and notes for coding agents.  |
 | `turbo.json`         | The tasks the checks run, and what each task's cache key covers.      |
 | `build/apps/<name>`  | The deployable app folders (generated, gitignored).                   |
 
-Shared packages export TypeScript source, so they have no build step of their
-own; each app's build compiles them in. A task runner (Turborepo) runs the type
-checks, tests and app builds and caches their results; see
-[The task cache](#the-task-cache).
+Inside this repo the shared packages export TypeScript source, and each app's
+build compiles them in. Each is also a library with a version and a build of
+its own, which is made only to publish it for apps elsewhere; no app here
+depends on that build. See
+[Publishing the shared libraries](#publishing-the-shared-libraries). A task
+runner (Turborepo) runs the type checks, tests and builds and caches their
+results; see [The task cache](#the-task-cache).
 
 `@orchard/ui` exports `AppHeader` (prop: `title`), `SortableTable`
 ([props](#which-case-held-for-the-shared-table)) and `theme.css`, which an app
@@ -178,15 +184,23 @@ at a time. No observation of a page served locally was recorded
 
 | Command                                      | What it does                                                                                |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `pnpm run check`                             | **The pre-merge checks**: lint, typecheck, test, build:apps.                                |
+| `pnpm run check`                             | **The pre-merge checks**: lint, typecheck, test, build:libs, build:apps.                    |
 | `pnpm lint`                                  | `biome ci` (lint and format, no writes). Never cached.                                      |
 | `pnpm typecheck`                             | `tsc --noEmit` on the root and every package. Cached.                                       |
 | `pnpm test`                                  | The test suite (Vitest, `*.test.ts(x)`). Cached.                                            |
+| `pnpm build:libs`                            | Build of every library, as it is published. Cached.                                         |
 | `pnpm build:apps`                            | Production build of every app. Cached.                                                      |
 | `pnpm run check:affected`                    | The cached stages, for only the tasks that differ from `main`. Not part of `check`.         |
 | `pnpm run turbo run <task>`                  | Run one task through the task runner, for example with `--force`.                           |
 | `pnpm format`                                | Apply Biome's safe fixes.                                                                   |
 | `pnpm run check:agent-diff <base-ref> <app>` | Judge an agent's diff (see [Agent test tooling](#agent-test-tooling)). Not part of `check`. |
+| `pnpm changeset`                             | Add a changeset for a library change (`--empty` when no release is needed).                 |
+| `pnpm run check:changesets <base-ref>`       | Hold the branch to the changeset rules. CI runs it on pull requests. Not part of `check`.   |
+| `pnpm run publish:libs`                      | Publish the libraries to the registry named in the environment.                             |
+| `pnpm run use:published-libs <app folder>`   | Point an app that has left the monorepo at the published libraries.                         |
+
+The last four are described under
+[Publishing the shared libraries](#publishing-the-shared-libraries).
 
 The pre-commit hook (lefthook) runs Biome on staged files and re-stages what it
 fixes.
@@ -197,17 +211,19 @@ has no test task, and nothing fails.
 
 ### The task cache
 
-`typecheck`, `test` and `build:apps` run their work as tasks through Turborepo.
+`typecheck`, `test`, `build:libs` and `build:apps` run their work as tasks
+through Turborepo.
 `turbo.json` lists the tasks. A task whose inputs are unchanged is not run: its
 result is restored from `.turbo/cache` (gitignored) and its old output is
 printed again. Each stage ends with a line such as `Cached: 5 cached, 5 total`.
-On an unchanged checkout a second `pnpm run check` restores all 13 tasks.
+On an unchanged checkout a second `pnpm run check` restores all 15 tasks.
 
 | Task              | Where                | What it runs                                                 |
 | ----------------- | -------------------- | ------------------------------------------------------------ |
 | `typecheck`       | Each app and package | The project's type check.                                    |
 | `test`            | Each app and package | The project's own tests.                                     |
 | `build`           | Each app             | The app's production build.                                  |
+| `build`           | Each library         | The library's published output. No app task depends on it.   |
 | `typecheck:root`  | Root                 | `tsc --noEmit` on the root files, `scripts/` and `tests/`.   |
 | `test:scripts`    | Root                 | Every test in `tests/` not named `*app-folder.test.ts`.      |
 | `test:app-folder` | Root                 | `tests/*app-folder.test.ts`: the tests that build real apps. |
@@ -220,8 +236,12 @@ What a task's cache key covers:
   one app runs only that app's tasks and `test:app-folder`.
 - The root tasks: the files listed for each in `turbo.json`.
 - Every task: the lockfile, `tsconfig.base.json` and the Node version.
-- `build`: also the build mode, which is always production, and the app's
-  `.env` files.
+- An app's `build`: also the build mode, which is always production, and the
+  app's `.env` files. A library's `build` takes neither.
+- `test:app-folder`: also each library's `README.md` and `CHANGELOG.md`,
+  although they are Markdown at a project's root, because they ship in the
+  published package. A new kind of file in a library's root has to be added to
+  that task's `inputs`.
 
 A task is passed only the environment variables `turbo.json` declares for it.
 The build is declared none that would make an app's pre-build step contact a
@@ -270,7 +290,8 @@ Limits:
 - Proxy and registry variables (`HTTPS_PROXY`, `npm_config_registry` and the
   like) are not passed to tasks. Behind a proxy the `test:app-folder` task
   needs them declared in `turbo.json`.
-- Only the Markdown at a project's root is left out of the keys. Markdown
+- Only the Markdown at a project's root is left out of the keys, and a
+  library's `README.md` and `CHANGELOG.md` are in `test:app-folder`'s. Markdown
   deeper in an app or package runs its tasks again, because Tailwind reads
   class names from it under `client/` and `packages/ui/src/`.
 - A shared package's tests run with Vitest's defaults. The root
@@ -296,6 +317,151 @@ without `node:`) until it is added to both. It does not see:
 - a dependency that is added but not imported, a component written or copied
   into the app itself, or raw table markup;
 - code in `packages/*`.
+
+## Publishing the shared libraries
+
+`@orchard/ui` and `@orchard/data` are libraries: each has a version and is
+published to a private npm-compatible registry, so that an app in another
+repository can install it. The apps in this repo do not change: they import the
+libraries' source, and their build hashes are the same as before, with a
+library's built output present or absent.
+
+Nothing about the registry is in this repo. Its address and token are repo
+settings that the owner adds, and until they exist nothing is published.
+
+### Changing a library
+
+A pull request that changes any file of a library, its tests, README and build
+configuration included, adds a changeset that names the library:
+
+```sh
+pnpm changeset           # choose the library and the kind of change
+pnpm changeset --empty   # the change needs no release
+```
+
+Commit the file it writes under `.changeset/`. CI runs
+`pnpm run check:changesets` on every pull request, and it fails when:
+
+- a library changed and no changeset added by the pull request names it (a
+  changeset already on `main`, or one for the other library, does not count;
+  an empty one covers the whole pull request);
+- a changeset cannot be read, or names a package that is not a library. Only
+  the form the command writes is read, one `"name": kind` line for each;
+- a changeset waiting on `main` is deleted, or edited so that it no longer
+  releases a library it did, which includes changing its kind to `none`;
+- a library's version changes, or a new library starts at anything but 0.0.0.
+
+The last two are the release PR's alone.
+
+A library's exports must state their types (`isolatedDeclarations`), because
+the declarations are built without the TypeScript compiler. Build one library
+with `pnpm --filter @orchard/ui build`, or all with `pnpm run build:libs`.
+
+`@orchard/ui` pins AppKit's UI library to one minor as a peer (`~0.84.0`), and a
+test ties that range to the apps' own pins. A new AppKit UI minor therefore
+needs a release of `@orchard/ui` with the range raised.
+
+### Releasing
+
+On every push to `main` the release workflow
+(`.github/workflows/release.yml`) does two things.
+
+1. **It keeps the release PR.** While changesets are waiting, a pull request
+   from the branch `changeset-release/main` shows the versions they raise and
+   the changelog entries they write. Merging it is the only way a version
+   changes. GitHub starts no checks on a pull request that a workflow opened:
+   close and reopen it, or push an empty commit to its branch, to have it
+   checked. Its description says to publish to npm yourself; that is the
+   action's fixed text and is wrong here.
+2. **It publishes** each library version the registry does not have, which is
+   nothing on most pushes. It is skipped, and says why, until both settings
+   below exist and until every library has left 0.0.0.
+
+So merging the release PR publishes, and so does a later push if that run could
+not. [ADR 0002](docs/adr/0002-every-push-to-main-publishes.md) says why, and
+what it depends on.
+
+What the owner sets, under the repo's Settings. No file here can set them:
+
+| Setting                                                                      | For                                                                 |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Actions variable `ORCHARD_REGISTRY`                                          | The registry's `http(s)` URL.                                       |
+| Actions secret `ORCHARD_TOKEN`                                               | A token that may publish there.                                     |
+| Actions, General: "Allow GitHub Actions to create and approve pull requests" | Opening the release PR. Without it the first job fails.             |
+| Branch protection on `main`: require the checks, block direct pushes         | The rule that only the release PR changes a version (see ADR 0002). |
+
+Both values are repository level, not in an environment. The address is passed
+to the publish job as a secret, so that the public log hides it. If the
+registry needs a sign-in step of its own, its place is marked in
+`.github/workflows/publish-libs.yml`; the token is still required.
+
+To publish by hand, from a checkout of `main` after `pnpm install`:
+
+```sh
+ORCHARD_REGISTRY=<url> ORCHARD_TOKEN=<token> pnpm run publish:libs
+```
+
+It builds each library, publishes the versions the registry lacks and leaves
+the rest alone. Without `ORCHARD_TOKEN` it uses whatever pnpm is already signed
+in with. Without a registry URL it publishes nothing and fails; it never falls
+back to the public registry. Use pnpm, never `npm publish` or `npm pack`: only
+pnpm swaps a library's exports to its built output.
+
+### Using the libraries outside the monorepo
+
+For an app that was copied out of this workspace, or made from the template
+and moved:
+
+1. Run `pnpm run use:published-libs <app folder>` from this repo. It replaces
+   the app's `workspace:` ranges on the two libraries with `^<version>`, the
+   versions in this checkout. It edits the app's `package.json` and nothing
+   else. Before the first release it writes `^0.0.0`, which is never published.
+2. In the app, add an `.npmrc` that names the registry, for everything or for
+   the scope:
+
+   ```ini
+   @orchard:registry=<url>
+   ```
+
+3. Add a `pnpm-workspace.yaml` to the app that allows the install scripts of
+   `@databricks/appkit`, `@databricks/appkit-ui`, `esbuild` and `protobufjs`
+   (`allowBuilds`). Move any `overrides` you want there too: the ones in the
+   app's `package.json` do not apply under pnpm, and this workspace's do not
+   follow the app.
+4. Install. While a library is under a day old pnpm adds
+   `minimumReleaseAgeExclude` lines for it to that file; commit them, or a
+   frozen install fails.
+
+The app's stylesheet imports `@orchard/ui/theme.css` after AppKit's styles, as
+here, and needs Tailwind CSS 4.
+
+`tests/consumer-app-folder.test.ts` proves this path on every run of the
+checks: it publishes both libraries to a throwaway registry on the machine,
+copies `cider-tally` out of the workspace, follows the steps above, and
+installs, type checks and builds it.
+
+### Limits and what has not been observed
+
+- Neither workflow has run on GitHub. Not yet seen: the release PR being
+  opened, the log hiding the registry's address, the changeset step on a real
+  pull request, a publish to a real registry, and a vendor sign-in step. A
+  first check that publishes nothing: set only the variable, to a made-up
+  address, and confirm that the log of "Check the publish settings" shows `***`
+  for it.
+- What is published is the library's source on `main` at the time. After a
+  skipped or failed publish, a later push publishes that version with whatever
+  the library holds by then.
+- Nothing is published while any library is at 0.0.0, so a new library holds
+  back the others until its first release PR is merged.
+- The library build runs inside `pnpm publish`, in the step that holds the
+  token. No dependency's install script runs in that job.
+- The changeset check runs the pull request's own copy of its script, and
+  binds only where it is required on `main`.
+- No git tags or GitHub releases are made.
+- A registry address under a path, and a registry that needs a token to read,
+  are untried. Running the template's init outside the monorepo is untried.
+- A pull request that deletes a library, or makes it private, needs no
+  changeset.
 
 ## Adding an app from the template
 
@@ -1319,7 +1485,9 @@ production readiness. None of the following was tested:
 - Scale, performance and cost.
 - App ownership and permissions across a team.
 - Coding tools other than Claude Code (for example Genie App Builder).
-- The private npm registry route for shared packages.
+- The shared libraries on a real private registry. Publishing and installing
+  them is proven against a throwaway registry in the tests only
+  ([Publishing the shared libraries](#publishing-the-shared-libraries)).
 - A mid-tier service or API layer. The apps call the shared data package
   directly.
 - A visual design. The pages are near-empty on purpose.
