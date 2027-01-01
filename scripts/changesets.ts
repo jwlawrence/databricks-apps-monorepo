@@ -71,14 +71,22 @@ function kindsIn(text: string): { name: string; kind: string }[] | undefined {
   const frontMatter = /^\s*---\r?\n([\s\S]*?)^---\s*$/m.exec(text)?.[1];
   if (frontMatter === undefined) return undefined;
   const names: { name: string; kind: string }[] = [];
+  // Braces are the empty changeset, and only by themselves.
+  if (frontMatter.trim() === "{}") return names;
   for (const line of frontMatter.split("\n")) {
-    if (!line.trim() || line.trim() === "{}") continue;
+    if (!line.trim()) continue;
+    // Stricter than YAML, to be sure Changesets can read what passes: a name
+    // that starts with `@` needs its quotes, and the kind a space before it.
     const release =
-      /^(["']?)([^"'\s:]+)\1:\s*(major|minor|patch|none)\s*$/.exec(line);
-    if (!release?.[2] || !release[3]) return undefined;
+      /^(?:(["'])([^"'\s:]+)\1|([A-Za-z0-9][^"'\s:]*)):\s+(major|minor|patch|none)\s*$/.exec(
+        line,
+      );
+    const name = release?.[2] ?? release?.[3];
+    const kind = release?.[4];
+    if (!name || !kind) return undefined;
     // A name given twice is not YAML, and stops the version run.
-    if (names.some(({ name }) => name === release[2])) return undefined;
-    names.push({ name: release[2], kind: release[3] });
+    if (names.some((other) => other.name === name)) return undefined;
+    names.push({ name, kind });
   }
   return names;
 }

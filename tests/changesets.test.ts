@@ -5,6 +5,7 @@
  * command that gathers them from git is run in a small made-up repo.
  */
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -319,7 +320,11 @@ describe("a changeset the PR adds", () => {
     ["a kind that is not one", '---\n"@orchard/data": huge\n---\n'],
     ["a line that is not a release", "---\n@orchard/data\n---\n"],
     ["a package that is not a library", '---\n"cider-tally": patch\n---\n'],
-    // Changesets cannot read one either, so the version run would stop.
+    // Changesets cannot read these either, so the version run would stop.
+    ["braces beside a release", '---\n{}\n"@orchard/ui": patch\n---\n'],
+    ["braces twice", "---\n{}\n{}\n---\n"],
+    ["a scoped name with no quotes", "---\n@orchard/ui: patch\n---\n"],
+    ["no space before the kind", '---\n"@orchard/ui":patch\n---\n'],
     [
       "a library named twice",
       '---\n"@orchard/data": patch\n"@orchard/data": none\n---\n',
@@ -329,6 +334,77 @@ describe("a changeset the PR adds", () => {
 
     expect(verdict.pass).toBe(false);
     expect(verdict.message).toContain(".changeset/bad.md");
+  });
+});
+
+// The check reads changesets by its own rules, which must never be looser than
+// Changesets' own: one it lets through and Changesets cannot read stops the
+// version run on `main`.
+describe("a changeset the check can read", () => {
+  // Changesets' parser is a dependency of its command line, not of this repo.
+  const fromCli = createRequire(
+    createRequire(import.meta.url).resolve("@changesets/cli/package.json"),
+  );
+  const loaded = fromCli("@changesets/parse");
+  const parse: (text: string) => unknown = loaded.default ?? loaded;
+
+  const data = '"@orchard/data": patch';
+  const ui = "'@orchard/ui': minor";
+  const frontMatters = [
+    "",
+    "{}",
+    "{}\n{}",
+    `{}\n${data}`,
+    `${data}\n{}`,
+    data,
+    ui,
+    `${data}\n${ui}`,
+    `${data}\n\n${ui}`,
+    `${data}\n${data}`,
+    `${data}\n"@orchard/data": none`,
+    "@orchard/data: patch",
+    '"@orchard/data":patch',
+    '"@orchard/data":   patch  ',
+    ` ${data}`,
+    `${data}\n ${ui}`,
+    `${data} # why`,
+    `? ${data}`,
+    `- ${data}`,
+    `{${data}}`,
+    '"@orchard/data": "patch"',
+    '"@orchard/data": Patch',
+    '"@orchard/data": none',
+    "orchard-data: patch",
+    `${data}\r\n${ui}\r`,
+    `\t${data}`,
+  ];
+
+  it.each(
+    frontMatters.flatMap((frontMatter) => [
+      [`---\n${frontMatter}\n---\n\nWhat changed.\n`],
+      [`---\n${frontMatter}\n---\n`],
+    ]),
+  )("can be read by Changesets too: %j", (text) => {
+    const readable = !judgeChangesets({
+      libraries: [...libraries, library("orchard-data")].map((each) =>
+        each.folder === "packages/orchard-data"
+          ? { ...each, name: "orchard-data" }
+          : each,
+      ),
+      changes: [added(".changeset/sample.md")],
+      changesets: [{ file: ".changeset/sample.md", text }],
+      pullRequest: { headRef: "some-branch", sameRepo: true },
+    }).message.includes("cannot be read");
+
+    if (readable) expect(() => parse(text)).not.toThrow();
+  });
+
+  it("reads the forms the command writes", () => {
+    for (const text of [dataMinor.text, uiPatch.text, empty.text]) {
+      expect(judge([], [{ file: ".changeset/sample.md", text }]).pass).toBe(
+        true,
+      );
+    }
   });
 });
 
