@@ -11,7 +11,8 @@
       "**",
       "!apps/*/appkit.plugins.json",
       "!.claude/skills/*/SKILL.md",
-      "!.changeset/*.md"
+      "!.changeset/*.md",
+      "!packages/*/CHANGELOG.md"
     ]
   },
   "formatter": {

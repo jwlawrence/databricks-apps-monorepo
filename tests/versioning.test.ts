@@ -106,6 +106,25 @@ describe("changeset version", () => {
   });
 });
 
+// Changesets writes it into the release PR, which has to pass `biome ci`, and
+// indents the blank lines of a summary in a way Biome's formatter refuses.
+describe("a changelog the version run writes", () => {
+  it("passes the lint, whatever paragraphs and lists the summary has", () => {
+    versionRun({
+      long: '---\n"@orchard/ui": minor\n---\n\nAdds:\n\n- one\n- two\n',
+    });
+    copy("biome.json");
+
+    const { status, output } = run(
+      path.join(repo, "node_modules/.bin/biome"),
+      ["ci", "--vcs-enabled=false", "packages/ui"],
+      root,
+    );
+
+    expect(status, output).toBe(0);
+  });
+});
+
 // What an author commits is what the checks workflow has to be able to read.
 describe("changeset add", () => {
   it.each([["--patch", "@orchard/ui", "--message", "A fix."], ["--empty"]])(
