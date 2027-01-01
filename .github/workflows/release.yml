@@ -1,0 +1,63 @@
+# Releases the libraries in `packages/`. While changesets are waiting on `main`,
+# this keeps a release PR open that shows the version bumps and changelog
+# entries they make. Merging that PR leaves none waiting, which is what reaches
+# the publish job. Publishing is skipped until the owner sets, on the repo, the
+# variable ORCHARD_REGISTRY and the secret ORCHARD_TOKEN.
+name: Release
+
+# Merged code only: nothing from a PR runs with these permissions or the token.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+# One run at a time, and every push waits its turn. With one pending run only,
+# a release PR's merge could be dropped from the queue by the push after it,
+# and what it released would not be published.
+concurrency:
+  group: release
+  queue: max
+
+jobs:
+  release-pr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # To push the release PR's branch, and to open and update the PR.
+      contents: write
+      pull-requests: write
+    outputs:
+      pr-number: ${{ steps.changesets.outputs.pr-number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+      - run: pnpm install --frozen-lockfile
+      # No publish script: publishing is the other job's, which cannot write to
+      # the repo. With no changeset to release this does nothing, and gives no
+      # PR number. The release PR it opens triggers no other workflow: push an
+      # empty commit to it, or close and reopen it, to have it checked.
+      - uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
+        id: changesets
+
+  publish:
+    needs: release-pr
+    # No release PR: nothing is waiting to be released, whether there are no
+    # changesets or only empty ones, which stay until the next release. A
+    # version the registry already has is not published again.
+    if: needs.release-pr.outputs.pr-number == ''
+    permissions:
+      contents: read
+    # A workflow of its own so that the address can be passed as a secret. A
+    # step's `env` is printed in the log, which is public, and a variable is not
+    # hidden there; what a called workflow receives as a secret is, from the
+    # start of its job.
+    uses: ./.github/workflows/publish-libs.yml
+    secrets:
+      registry: ${{ vars.ORCHARD_REGISTRY }}
+      token: ${{ secrets.ORCHARD_TOKEN }}

@@ -1,0 +1,52 @@
+# The publish job of the release workflow, which is the only thing that calls
+# it: see release.yml for why it is a file of its own. Both values may be empty.
+name: Publish libraries
+
+on:
+  workflow_call:
+    secrets:
+      # The registry's address: a repository variable, passed as a secret so
+      # that the log hides it.
+      registry:
+        required: false
+      token:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+      - run: pnpm install --frozen-lockfile
+      # Says what is missing, and skips the rest, where either is not set.
+      - name: Check the publish settings
+        id: config
+        env:
+          ORCHARD_REGISTRY: ${{ secrets.registry }}
+          ORCHARD_TOKEN: ${{ secrets.token }}
+        run: pnpm run check:publish-config
+
+      # ---- Optional vendor sign-in ------------------------------------------
+      # If the registry needs a sign-in step of its own, add it here, as one
+      # step with `if: steps.config.outputs.publish == 'true'` and its action
+      # pinned by commit. A sign-in by OpenID Connect also needs
+      # `id-token: write`, here and on the calling job in release.yml.
+      # ORCHARD_TOKEN still has to be set, as the check above requires it.
+      # -----------------------------------------------------------------------
+
+      - name: Publish
+        if: steps.config.outputs.publish == 'true'
+        env:
+          ORCHARD_REGISTRY: ${{ secrets.registry }}
+          ORCHARD_TOKEN: ${{ secrets.token }}
+        run: pnpm run publish:libs
