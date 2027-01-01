@@ -11,6 +11,7 @@
     "tsdown": "0.20.3",
     "turbo": "2.11.18",
     "typescript": "^7.1.2",
+    "verdaccio": "7.2.1",
     "vitest": "^5.1.2"
   },
   "scripts": {
@@ -33,6 +34,8 @@
     "mark:app": "node scripts/mark-app.ts",
     "check:deploy-isolation": "node scripts/check-deploy-isolation.ts",
     "check:agent-diff": "node scripts/check-agent-diff.ts",
-    "check:changesets": "node scripts/check-changesets.ts"
+    "check:changesets": "node scripts/check-changesets.ts",
+    "publish:libs": "node scripts/publish-libs.ts",
+    "use:published-libs": "node scripts/use-published-libs.ts"
   }
 }
