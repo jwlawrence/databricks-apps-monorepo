@@ -43,6 +43,8 @@ jobs:
       # the repo. With no changeset to release this does nothing. The release PR
       # it opens triggers no other workflow: push an empty commit to it, or
       # close and reopen it, to have it checked.
+      # It takes the job's token by its `github-token` input, which defaults
+      # to `github.token`; a GITHUB_TOKEN variable does not configure it.
       - uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
 
   publish:

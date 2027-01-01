@@ -76,6 +76,8 @@ function kindsIn(text: string): { name: string; kind: string }[] | undefined {
     const release =
       /^(["']?)([^"'\s:]+)\1:\s*(major|minor|patch|none)\s*$/.exec(line);
     if (!release?.[2] || !release[3]) return undefined;
+    // A name given twice is not YAML, and stops the version run.
+    if (names.some(({ name }) => name === release[2])) return undefined;
     names.push({ name: release[2], kind: release[3] });
   }
   return names;

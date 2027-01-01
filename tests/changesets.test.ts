@@ -319,6 +319,11 @@ describe("a changeset the PR adds", () => {
     ["a kind that is not one", '---\n"@orchard/data": huge\n---\n'],
     ["a line that is not a release", "---\n@orchard/data\n---\n"],
     ["a package that is not a library", '---\n"cider-tally": patch\n---\n'],
+    // Changesets cannot read one either, so the version run would stop.
+    [
+      "a library named twice",
+      '---\n"@orchard/data": patch\n"@orchard/data": none\n---\n',
+    ],
   ])("fails with %s", (_, text) => {
     const verdict = judge([], [{ file: ".changeset/bad.md", text }]);
 
