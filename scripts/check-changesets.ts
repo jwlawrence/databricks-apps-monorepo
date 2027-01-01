@@ -8,16 +8,11 @@
  * and PR_HEAD_REPO, beside the GITHUB_REPOSITORY that every run has.
  */
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
-import {
-  type Change,
-  isChangeset,
-  judgeChangesets,
-  type Library,
-} from "./changesets.ts";
+import { type Change, isChangeset, judgeChangesets } from "./changesets.ts";
+import { repo } from "./cli.ts";
+import { listLibraries } from "./libraries.ts";
 
-const repo = path.resolve(import.meta.dirname, "..");
+// Not `fail` of `cli.ts`, which exits 1: here that means the PR was judged.
 
 function stop(message: string): never {
   console.error(message);
@@ -34,24 +29,6 @@ function git(...args: string[]): string {
     stop(`git ${args[0]} failed: ${result.error?.message ?? result.stderr}`);
   }
   return result.stdout;
-}
-
-/** The packages that are published: those in `packages/` not marked private. */
-function libraries(): Library[] {
-  return readdirSync(path.join(repo, "packages"), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .flatMap((entry) => {
-      const folder = `packages/${entry.name}`;
-      const file = path.join(repo, folder, "package.json");
-      let text: string;
-      try {
-        text = readFileSync(file, "utf8");
-      } catch {
-        return [];
-      }
-      const manifest = JSON.parse(text);
-      return manifest.private ? [] : [{ name: manifest.name, folder }];
-    });
 }
 
 /** What the commits of this branch change, since it left `base`. */
@@ -82,7 +59,7 @@ if (!base || rest.length > 0) {
 
 const changes = changesSince(base);
 const verdict = judgeChangesets({
-  libraries: libraries(),
+  libraries: listLibraries(repo),
   changes,
   changesets: changes
     .filter(({ status, path }) => status !== "D" && isChangeset(path))

@@ -4,17 +4,16 @@
  * with the versions the libraries have here, as published to the registry. It
  * edits the app's `package.json` only: nothing is installed or looked up.
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { fail, repo } from "./cli.ts";
+import { listLibraries } from "./libraries.ts";
 
-const repo = path.resolve(import.meta.dirname, "..");
-
-function fail(message: string): never {
-  console.error(message);
-  process.exit(1);
+/** The part of the app's manifest that is read here. */
+interface AppManifest {
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
 }
-
-const read = (file: string) => JSON.parse(readFileSync(file, "utf8"));
 
 const [folder, ...rest] = process.argv.slice(2);
 // `pnpm run` moves to the repo's root; a relative path is meant from where the
@@ -30,18 +29,14 @@ if (!folder || rest.length > 0 || !existsSync(file)) {
   );
 }
 
-const packages = path.join(repo, "packages");
-const versions = new Map<string, string>(
-  readdirSync(packages).map((name) => {
-    const manifest = read(path.join(packages, name, "package.json"));
-    return [manifest.name, manifest.version];
-  }),
+const versions = new Map(
+  listLibraries(repo).map(({ name, version }) => [name, version]),
 );
 
-const manifest = read(file);
+const manifest: AppManifest = JSON.parse(readFileSync(file, "utf8"));
 const replaced: string[] = [];
-for (const field of ["dependencies", "devDependencies"]) {
-  const dependencies: Record<string, string> = manifest[field] ?? {};
+for (const field of ["dependencies", "devDependencies"] as const) {
+  const dependencies = manifest[field] ?? {};
   for (const [name, range] of Object.entries(dependencies)) {
     const version = versions.get(name);
     if (version === undefined || !range.startsWith("workspace:")) continue;

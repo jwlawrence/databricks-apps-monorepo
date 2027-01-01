@@ -3,6 +3,7 @@
  * is published from its changesets alone, so a change without one would reach
  * `main` and never be released. `check-changesets.ts` gathers the input.
  */
+import type { Library as Published } from "./libraries.ts";
 
 /** A file the PR changes, as `git diff --name-status --no-renames` lists it. */
 export interface Change {
@@ -18,11 +19,8 @@ export interface Changeset {
   text: string;
 }
 
-export interface Library {
-  name: string;
-  /** `packages/<name>` */
-  folder: string;
-}
+/** What is needed here of a library that `libraries.ts` lists. */
+export type Library = Pick<Published, "name" | "folder">;
 
 export interface PullRequest {
   headRef: string;

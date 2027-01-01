@@ -235,12 +235,10 @@ describe("pnpm run check:changesets <base-ref>", () => {
     temp = mkdtempSync(path.join(tmpdir(), "changesets-"));
     root = path.join(temp, "repo");
     mkdirSync(path.join(root, "scripts"), { recursive: true });
-    for (const script of ["changesets.ts", "check-changesets.ts"]) {
-      cpSync(
-        path.join(checkout, "scripts", script),
-        path.join(root, "scripts", script),
-      );
-    }
+    // Whole, so that no import of the command's is left behind.
+    cpSync(path.join(checkout, "scripts"), path.join(root, "scripts"), {
+      recursive: true,
+    });
     write("package.json", '{ "type": "module" }');
     manifest("packages/data/package.json", "@orchard/data");
     manifest("packages/tools/package.json", "tools", { private: true });
