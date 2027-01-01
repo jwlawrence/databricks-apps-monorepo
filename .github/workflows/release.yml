@@ -48,7 +48,9 @@ jobs:
     # On every push, with no condition of its own: a release PR's merge may not
     # be the run that publishes it, where publishing failed or was not set up,
     # or another changeset landed beside it. A version the registry already has
-    # is not published again, so a later run does no harm.
+    # is not published again. What makes this safe is the changeset check of the
+    # checks workflow (`check:changesets`): it fails any other PR that changes a
+    # library's version, so a new one reaches `main` by the release PR alone.
     permissions:
       contents: read
     # A workflow of its own so that the address can be passed as a secret. A

@@ -144,7 +144,14 @@ describe("changeset add", () => {
       expect(others).toEqual([]);
 
       const verdict = judgeChangesets({
-        libraries: [{ name: "@orchard/ui", folder: "packages/ui" }],
+        libraries: [
+          {
+            name: "@orchard/ui",
+            folder: "packages/ui",
+            version: "0.0.0",
+            baseVersion: "0.0.0",
+          },
+        ],
         changes: [
           { status: "M", path: "packages/ui/src/index.ts" },
           { status: "A", path: file as string },

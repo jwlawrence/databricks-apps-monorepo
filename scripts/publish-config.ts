@@ -6,6 +6,7 @@
  * `publish-libs.ts` itself does without one. It is skipped, too, until every
  * library has been released once. `check-publish-config.ts` gathers the input.
  */
+import { UNRELEASED } from "./changesets.ts";
 import type { Library } from "./libraries.ts";
 
 export interface PublishConfig {
@@ -22,9 +23,6 @@ export interface Verdict {
   /** For the log, which is public: it names settings and quotes no value. */
   message: string;
 }
-
-/** What a library's manifest says before a release PR has raised it. */
-const UNRELEASED = "0.0.0";
 
 export function judgePublishConfig({
   registry,

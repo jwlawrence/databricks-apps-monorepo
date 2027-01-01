@@ -18,6 +18,14 @@ interface Manifest {
   private?: boolean;
 }
 
+/** The library in `folder` with this manifest, or nothing where it is private. */
+export function libraryFrom(folder: string, text: string): Library | undefined {
+  const manifest: Manifest = JSON.parse(text);
+  return manifest.private
+    ? undefined
+    : { name: manifest.name, version: manifest.version, folder };
+}
+
 /** The libraries of the repo at `repo`. */
 export function listLibraries(repo: string): Library[] {
   const packages = path.join(repo, "packages");
@@ -26,9 +34,6 @@ export function listLibraries(repo: string): Library[] {
     const folder = `packages/${entry.name}`;
     const file = path.join(repo, folder, "package.json");
     if (!entry.isDirectory() || !existsSync(file)) return [];
-    const manifest: Manifest = JSON.parse(readFileSync(file, "utf8"));
-    return manifest.private
-      ? []
-      : [{ name: manifest.name, version: manifest.version, folder }];
+    return libraryFrom(folder, readFileSync(file, "utf8")) ?? [];
   });
 }

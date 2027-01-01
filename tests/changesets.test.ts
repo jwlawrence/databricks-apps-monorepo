@@ -17,10 +17,19 @@ import { cleanEnv, git, run } from "./repo-copy.ts";
 
 const checkout = path.resolve(import.meta.dirname, "..");
 
-const libraries = [
-  { name: "@orchard/data", folder: "packages/data" },
-  { name: "@orchard/ui", folder: "packages/ui" },
-];
+/** A library that was at `baseVersion` on the base branch, if it was there. */
+const library = (
+  folder: string,
+  version = "0.1.0",
+  baseVersion: string | undefined = version,
+) => ({
+  name: `@orchard/${folder}`,
+  folder: `packages/${folder}`,
+  version,
+  baseVersion,
+});
+
+const libraries = [library("data"), library("ui")];
 
 const added = (path: string): Change => ({ status: "A", path });
 const modified = (path: string): Change => ({ status: "M", path });
@@ -181,6 +190,67 @@ describe("a changeset the PR deletes", () => {
   });
 });
 
+// Every push to `main` publishes the version in the manifest.
+describe("a library's version", () => {
+  const raised = [library("data", "0.2.0", "0.1.0"), library("ui")];
+  const judgeRaised = (
+    changes: Change[],
+    changesets: Changeset[],
+    headRef = "some-branch",
+  ) =>
+    judgeChangesets({
+      libraries: raised,
+      changes: [...changes, ...changesets.map(({ file }) => added(file))],
+      changesets,
+      pullRequest: { headRef, sameRepo: true },
+    });
+  const manifest = modified("packages/data/package.json");
+
+  it.each([
+    ["with a changeset that names it", dataMinor],
+    ["with an empty changeset", empty],
+  ])("fails when raised by hand, %s", (_, changeset) => {
+    const verdict = judgeRaised([manifest], [changeset]);
+
+    expect(verdict.pass).toBe(false);
+    expect(verdict.message).toContain("@orchard/data");
+    expect(verdict.message).toContain("0.1.0");
+    expect(verdict.message).toContain("0.2.0");
+    expect(verdict.message).not.toContain("@orchard/ui");
+  });
+
+  it("passes in the release PR", () => {
+    const verdict = judgeRaised(
+      [manifest, deleted(dataMinor.file)],
+      [],
+      "changeset-release/main",
+    );
+
+    expect(verdict.pass, verdict.message).toBe(true);
+  });
+
+  // Not on the base as a library: new, renamed, or private until now.
+  const judgeNew = (version: string) =>
+    judgeChangesets({
+      libraries: [
+        { ...library("crates", version), baseVersion: undefined },
+        ...libraries,
+      ],
+      changes: [added("packages/crates/package.json"), added(empty.file)],
+      changesets: [empty],
+      pullRequest: { headRef: "some-branch", sameRepo: true },
+    });
+
+  it("starts at 0.0.0 in a new library", () => {
+    expect(judgeNew("0.0.0").pass).toBe(true);
+
+    const verdict = judgeNew("1.0.0");
+    expect(verdict.pass).toBe(false);
+    expect(verdict.message).toContain("@orchard/crates");
+    expect(verdict.message).toContain("0.0.0");
+  });
+});
+
 // A changeset the version run cannot use would break the release after merging.
 describe("a changeset the PR adds", () => {
   it.each([
@@ -337,6 +407,38 @@ describe("pnpm run check:changesets <base-ref>", () => {
 
     expect(result.status, result.output).toBe(1);
     expect(result.output).toContain(dataMinor.file);
+  });
+
+  /** Commits a manifest edit, with an empty changeset beside it. */
+  const editManifest = (folder: string, name: string, more = {}) => {
+    manifest(`packages/${folder}/package.json`, name, more);
+    write(empty.file, empty.text);
+    commit("edit a manifest");
+  };
+
+  it.each([
+    ["raises a library's version", "data", "@orchard/data"],
+    ["publishes a package that was private", "tools", "tools"],
+    ["renames a library at a released version", "data", "@orchard/more"],
+    ["adds a library at a released version", "more", "@orchard/more"],
+  ])("fails a PR that %s", (_, folder, name) => {
+    editManifest(folder, name, { version: "0.1.0" });
+
+    const result = check(["main"]);
+
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain(name);
+    expect(result.output).toContain("0.1.0");
+  });
+
+  it("passes a library that moves to another folder as it is", () => {
+    git(root, "mv", "packages/data", "packages/produce");
+    write(empty.file, empty.text);
+    commit("move");
+
+    const result = check(["main"]);
+
+    expect(result.status, result.output).toBe(0);
   });
 
   // The PR checkout is a merge commit, fetched two deep.
