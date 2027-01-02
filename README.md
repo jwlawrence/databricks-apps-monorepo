@@ -10,8 +10,7 @@ This README is the POC's result. The [results](#results) come first, then the
 [path to production](#path-to-production) as it stands today, how to
 repeat them, the evidence, what the POC cannot show, and the
 [next steps](#next-steps-if-the-platform-goes-forward) if the platform goes
-forward. How the parts fit
-together, with the deploy and rollback flows, is in
+forward. How the parts fit together, with the deploy and rollback flows, is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The terms used for builds and
 rollbacks, and for libraries and releases, are in
 [scripts/GLOSSARY.md](scripts/GLOSSARY.md).
@@ -125,8 +124,8 @@ does not. Each step has its own heading below. The gaps are collected under
 ### Planning
 
 Work starts as a spec in a GitHub issue, broken into tickets as its sub-issues
-(`docs/agents/issue-tracker.md`). The three specs so far are issues #1, #18 and
-#30. A decision that outlives its spec is an ADR in `docs/adr/`, and a change
+(`docs/agents/issue-tracker.md`). The specs so far are issues #1, #18, #29
+and #30. A decision that outlives its spec is an ADR in `docs/adr/`, and a change
 to how the parts fit goes into
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) in the same pull request.
 
@@ -1841,5 +1840,7 @@ Also not done:
   needed.
 - The free trial was not used.
 - A visual design round and an external model review were skipped on purpose
-  for the POC. The architecture doc was added later, with per-app rollback:
+  for the POC. The review workflow was added later and runs on pull requests
+  now ([Pull request approval](#pull-request-approval)). The architecture doc
+  was added later too, with per-app rollback:
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
