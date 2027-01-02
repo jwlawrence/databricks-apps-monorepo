@@ -6,7 +6,8 @@ full plan is the spec in GitHub issue #1. Per-app rollback, added afterwards, is
 the spec in issue #18, and publishing the shared packages as versioned
 libraries is the spec in issue #30.
 
-This README is the POC's result. The [results](#results) come first, then how to
+This README is the POC's result. The [results](#results) come first, then the
+[path to production](#path-to-production) as it stands today, how to
 repeat them, the evidence, what the POC cannot show, and the
 [next steps](#next-steps-if-the-platform-goes-forward) if the platform goes
 forward. How the parts fit
@@ -101,6 +102,175 @@ header and tints the page, in light and dark mode. Write its value as six
 lowercase hex digits that a CSS minifier cannot shorten (not `#aabbcc` or
 `#ff0000`), because the tests look for that text in the built styles. React and
 AppKit's UI library are peer dependencies, so an app bundles one copy of each.
+
+## Path to Production
+
+What happens today at each step, from a new app to a running one, and what
+does not. Each step has its own heading below. The gaps are collected under
+[Next steps](#next-steps-if-the-platform-goes-forward).
+
+| Step                    | Handled by                                                                 | Automated                                     |
+| ----------------------- | -------------------------------------------------------------------------- | --------------------------------------------- |
+| Planning                | A spec and its tickets in GitHub Issues                                    | No                                            |
+| App creation            | `databricks apps init` from the template in this repo                      | One command, then a commit                    |
+| Code authoring          | Shared packages, a lint rule, agent guidance, a pre-commit hook            | The hook and the lint rule                    |
+| Build and testing       | `pnpm run check`, locally and in the Checks workflow                       | Yes, on every pull request and push to `main` |
+| Pull request approval   | Branch protection on `main`, the changeset check, an external model review | The checks; the merge is a person's           |
+| Library release         | Changesets, a release PR and a publish job                                 | Yes, but inert until a registry is configured |
+| Deployment              | `pnpm run deploy:app <name>`, by hand, from a checkout                     | No: nothing deploys from CI                   |
+| Rollback                | `pnpm run rollback:app <name>` and `mark:app`, by hand                     | No                                            |
+| Monitoring and alerting | Nothing in this repo                                                       | No                                            |
+| Upkeep                  | By hand                                                                    | No                                            |
+
+### Planning
+
+Work starts as a spec in a GitHub issue, broken into tickets as its sub-issues
+(`docs/agents/issue-tracker.md`). The three specs so far are issues #1, #18 and
+#30. A decision that outlives its spec is an ADR in `docs/adr/`, and a change
+to how the parts fit goes into
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) in the same pull request.
+
+### App creation
+
+A new app is made from `templates/orchard-app` with one `databricks apps init`
+command, then installed, built once and committed
+([Adding an app from the template](#adding-an-app-from-the-template)). It starts
+with the shared header, theme and data already wired in.
+
+- **Picked up without registration.** The task runner, the pre-merge checks
+  and the deployable app folder tests find the app in `apps/` by themselves. The one manual step is a row in the
+  [layout](#layout) table.
+- **The Databricks App is not created here.** The first `deploy:app` creates
+  it in the workspace, under the app's folder name.
+- **Not handled:** an app gets none of the template's later changes
+  ([Template drift](#template-drift)), and nothing assigns it an owner
+  ([Ownership](#ownership)).
+
+### Code authoring
+
+- **Shared code first.** UI comes from `@orchard/ui` and data from
+  `@orchard/data`. An app imports their source, so a change in a library shows
+  in the app on the next build with no version to raise.
+- **A lint rule enforces it.** Under `apps/*` and `templates/*`, any import
+  that is not on the allow list fails
+  ([The lint rule](#the-lint-rule-against-other-ui-libraries), with what it
+  cannot see).
+- **Guidance for coding agents.** The `## Shared packages` section of the root
+  `CLAUDE.md` and the skill in `.claude/skills/building-app-ui/` tell an agent
+  to reuse the shared packages. Whether that works was
+  [point 4](#point-4-does-a-coding-agent-reuse-the-shared-packages).
+- **Formatting and types.** Biome formats and lints; the pre-commit hook runs
+  it on staged files. TypeScript is strict everywhere.
+- **Running locally.** `pnpm --filter <app> run dev`, which needs a signed-in
+  Databricks CLI and a `.env` ([Run an app locally](#run-an-app-locally)).
+- **A library change** also needs a changeset in the same pull request
+  ([Changing a library](#changing-a-library)).
+- **Not handled:** the apps use hard-coded data, so there is no practice yet
+  for developing against governed data.
+
+### Build and testing
+
+One command, `pnpm run check`, is the pre-merge check: lint and format, type
+check, tests, a build of every library and a production build of every app
+([Repository commands](#repository-commands)). It needs no Databricks account.
+
+- **Only what changed runs again.** Type checks, tests and builds are tasks
+  with a cache. A change in one app re-runs that app's tasks; a change in a
+  library re-runs the library's and every app's ([The task cache](#the-task-cache)).
+- **The same command runs in CI.** The Checks workflow
+  (`.github/workflows/checks.yml`) runs it on every pull request and every push
+  to `main`, and restores the cache between runs. On a push to `main` it also
+  forces the tests that build the real apps.
+- **What the tests cover.** Each app's own tests, the shared packages, the
+  repo's scripts against a stand-in Databricks CLI, and the
+  [deployable app folder](#the-deployable-app-folder): that it builds, installs
+  outside the repo and starts as far as sign-in.
+- **Builds can be told apart.** Every build has a build hash, and CI prints
+  each app's, so a build made on a laptop can be compared with CI's.
+- **Not handled:** no test opens a running app in a browser or runs against a
+  workspace, and there is no coverage target
+  ([What this POC cannot show](#what-this-poc-cannot-show)).
+
+### Pull request approval
+
+`main` is protected: every change arrives as a pull request, the `check` job
+must pass, force pushes and deletion are off, and the rule applies to admins
+too.
+
+- **The changeset check** runs on pull requests as part of that job. It fails
+  a library change with no changeset, and any change to a library's version
+  outside the release PR.
+- **An external review by another model** runs when a pull request is opened,
+  and again when the `re-review` label is added
+  (`.github/workflows/codex-review.yml`). It posts its findings as a comment.
+  It is not a required check, so a failed or missing review does not block a
+  merge.
+- **No human approval is required.** The repo has one maintainer, and GitHub
+  does not let an author approve their own pull request. Merging is the
+  owner's decision.
+- **Not handled:** there is no `CODEOWNERS` file and no rule for who reviews a
+  change to a shared library ([Ownership](#ownership)). A pull request that a
+  workflow or a bot opens gets no checks, or no review, without a person's
+  help ([Releasing](#releasing), [Dependency upkeep](#dependency-upkeep)).
+
+### Library release
+
+The shared libraries are also published for apps outside this repo. Changesets
+waiting on `main` are gathered into a release PR; merging it raises the
+versions, and the publish job then publishes what the registry lacks
+([Publishing the shared libraries](#publishing-the-shared-libraries)). It has
+not run against a real registry: until the owner sets the registry's address
+and token, the publish job skips. Apps in this repo are not affected by a
+release.
+
+### Deployment
+
+A person runs `pnpm run deploy:app <name>` from a checkout, signed in to the
+workspace with their own Databricks CLI profile ([Deploying](#deploying)).
+
+- **One app at a time.** The command builds that app's deployable app folder,
+  uploads it and deploys it. No other app is built or touched, which
+  `check:deploy-isolation` can confirm.
+- **It is not tied to a merge.** Merging to `main` deploys nothing, and nothing
+  stops a deploy from a branch or a dirty working tree. `build-info.json`
+  records the commit and whether the tree was dirty.
+- **A shared change reaches an app only when that app is deployed again.** The
+  person deploying decides which apps that is.
+- **A guard.** A build that was marked bad is refused, unless forced.
+- **Not handled:** deploys from CI, a deploy identity other than a person,
+  environments and promotion, and a view of what each app is running
+  ([steps 1 to 3](#1-shared-deploy-state-and-a-what-is-deployed-command)).
+
+### Rollback
+
+`pnpm run rollback:app <name>` puts one app back on its last good build without
+building, and marks the build it replaced as bad so that it cannot be deployed
+again by accident ([Rolling an app back](#rolling-an-app-back)). `main` is not
+changed: the fix or revert still goes through a pull request. Marks belong to
+the user who made them, and a rollback restores code only
+([Rollback and data](#rollback-and-data)).
+
+### Monitoring and alerting
+
+Nothing in this repo monitors a running app, and nothing alerts anyone.
+
+- **At deploy time only.** `deploy:app` and `rollback:app` read the app back
+  once and fail unless the new deployment is active and the app is running.
+  After that, nothing looks again.
+- **By hand.** `databricks apps logs <name>` prints an app's logs, and the
+  workspace shows each app's state and deployment history. `rollback:app
+  <name> --list` prints the history with the commit of each build.
+- **Not handled:** health checks, uptime or error alerts, log collection,
+  usage and cost. An app that starts and then serves a broken page is found by
+  a person ([Post-deploy verification](#post-deploy-verification)). What the
+  platform itself offers here was not looked into.
+
+### Upkeep
+
+Dependencies are raised by hand, and so are the pnpm version the repo pins and
+the Node version CI uses. AppKit is on one exact version across the apps and the
+template. Nothing opens update pull requests
+([Dependency upkeep](#dependency-upkeep)).
 
 ## Setup
 
