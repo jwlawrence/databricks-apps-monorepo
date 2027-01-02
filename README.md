@@ -104,31 +104,54 @@ AppKit's UI library are peer dependencies, so an app bundles one copy of each.
 
 ## Path to Production
 
-What happens today at each step, from a new app to a running one, and what
-does not. The last column is how AI rules and context shape the step, which
-[the first heading below](#ai-rules-and-context) explains. The gaps are
-collected under
-[Next steps](#next-steps-if-the-platform-goes-forward).
+How a change gets from an idea to a running app in this repo today, step by
+step, and where nothing is in place yet. It is written for a reader who has
+not seen the repo before.
 
-| Step                    | Handled by                                                                 | Automated                                     | AI rules and context                                                                                                       |
-| ----------------------- | -------------------------------------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Planning                | A spec and its tickets in GitHub Issues                                    | No                                            | Skills interview the owner, write the spec and cut the tickets; the repo tells them where issues go and which words to use |
-| App creation            | `databricks apps init` from the template in this repo                      | One command, then a commit                    | The root `CLAUDE.md` applies to the new app at once; nothing guides the creation itself                                    |
-| Code authoring          | Shared packages, a lint rule, a pre-commit hook                            | The hook and the lint rule                    | `CLAUDE.md`, a project skill and the glossary steer an agent to the shared packages                                        |
-| Build and testing       | `pnpm run check`, locally and in the Checks workflow                       | Yes, on every pull request and push to `main` | The spec names where the tests go; an agent's diff can be judged by a command                                              |
-| Pull request approval   | Branch protection on `main`, the changeset check, an external model review | The checks; the merge is a person's           | A review prompt in the repo tells a second model what to read and how to grade                                             |
-| Library release         | Changesets, a release PR and a publish job                                 | Yes, but inert until a registry is configured | The glossary has the terms; no rule tells an agent to add a changeset                                                      |
-| Deployment              | `pnpm run deploy:app <name>`, by hand, from a checkout                     | No: nothing deploys from CI                   | None, on purpose: the commands print nothing secret, and the decision is a person's                                        |
-| Rollback                | `pnpm run rollback:app <name>` and `mark:app`, by hand                     | No                                            | The glossary has the terms; no rule or skill                                                                               |
-| Monitoring and alerting | Nothing in this repo                                                       | No                                            | None                                                                                                                       |
-| Upkeep                  | By hand                                                                    | No                                            | The review prompt checks that docs and the architecture doc kept up                                                        |
+The short version: the repo holds several small web apps and the code they
+share. Planning, writing, checking and reviewing a change are well covered,
+mostly by automatic checks and by AI coding agents working to written rules.
+Getting a change onto the platform is one manual command per app. After that,
+nothing watches the app.
+
+Terms used below:
+
+- **App:** one web application in `apps/`. Each is deployed on its own as a
+  Databricks App, the platform's name for a hosted web app.
+- **Shared packages:** code in `packages/` that every app uses: one package
+  for UI components and theme, one for data.
+- **Workspace:** the Databricks environment the apps are deployed to.
+- **Spec and tickets:** a spec is a written plan for a piece of work, kept as
+  a GitHub issue. Tickets are the smaller tasks it is split into.
+- **Pull request and checks:** a pull request is a proposed change to the
+  main branch. Checks are the automatic tests GitHub runs on it.
+- **Coding agent:** an AI model that reads the repo and writes or reviews
+  code. **AI rules and context** are the files that tell it how to work here.
+
+| Step                    | What happens today                                                                                                                                                         | Automated?                                                   | How AI rules and context shape it                                                                                                              |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Planning                | Each piece of work is written up as a spec and split into tickets before any code is written.                                                                              | No. The owner does it with an AI assistant.                  | The assistant interviews the owner, writes the spec and cuts the tickets. Files in the repo tell it where to file them and which terms to use. |
+| App creation            | A new app is generated from a starter template kept in this repo, so it begins with the shared header, theme and data already connected.                                   | One command, run by a developer.                             | The repo's instructions for agents apply to the new app from the start. Nothing guides the creation itself.                                    |
+| Code authoring          | Developers and coding agents build an app's pages from the shared packages. An automatic code check rejects any other UI library, and formatting is fixed on every commit. | The code check and the formatting.                           | An instructions file and a step-by-step guide tell an agent to use the shared packages, and to add a missing component there, not in the app.  |
+| Build and testing       | One command checks everything: code style, types, tests and a production build of every app. GitHub runs the same command on every proposed change.                        | Yes, on every pull request.                                  | Each spec says where the tests go and what they must prove. A command can judge whether an agent's change reused the shared code.              |
+| Pull request approval   | Nothing reaches the main branch except through a pull request whose checks pass. A second AI model reviews it and comments. The repo owner decides when to merge.          | The checks and the AI review. No human approval is required. | The second model works from a written brief in the repo: what to read, what to look for and how to grade each finding.                         |
+| Library release         | The shared packages can also be published as versioned libraries for apps outside this repo. No package registry is set up, so nothing has been published.                 | Yes, once a registry exists.                                 | The terms are defined for agents. No rule tells an agent about the release note a library change needs.                                        |
+| Deployment              | A developer runs one command on their own machine to build one app and deploy it to the workspace. Merging a change deploys nothing.                                       | No.                                                          | None, on purpose: agents do not handle sign-in details, and when to deploy is a person's decision.                                             |
+| Rollback                | One command puts an app back on its last good build without rebuilding, and flags the bad build so it cannot be deployed again by accident.                                | No. A person runs it.                                        | The terms are defined for agents. Nothing tells an agent when to roll back.                                                                    |
+| Monitoring and alerting | Nothing. The deploy command confirms that the app started. Nobody is told if it breaks later.                                                                              | No.                                                          | None.                                                                                                                                          |
+| Upkeep                  | Dependencies and tool versions are updated by hand.                                                                                                                        | No.                                                          | The AI reviewer checks that the docs kept up with a change. The rules themselves are edited by hand.                                           |
+
+The headings below give the detail for each step, with the commands and file
+names, and link to the fuller sections of this README. The gaps are collected
+under [Next steps](#next-steps-if-the-platform-goes-forward).
 
 ### AI rules and context
 
 "Automated" is not the whole of it. Most of the work in this repo was done by
 coding agents, and several steps that no workflow runs are still held to a
-shape by rules and context that an agent reads. Two kinds exist, and only the
-first is in this repo.
+shape by rules and context that an agent reads: instruction files, glossaries,
+decision records, and skills (a skill is a set of written steps an agent loads
+for one kind of task). Two kinds exist, and only the first is in this repo.
 
 **In the repo**, so every clone and every agent gets it:
 
@@ -158,9 +181,11 @@ backs it: the lint rule, the changeset check, the pre-merge checks.
 
 ### Planning
 
-Work starts as a spec in a GitHub issue, broken into tickets as its sub-issues
+No code is written until the work is planned. Work starts as a spec in a
+GitHub issue, broken into tickets as its sub-issues
 (`docs/agents/issue-tracker.md`). The specs so far are issues #1, #18, #29
-and #30. A decision that outlives its spec is an ADR in `docs/adr/`, and a change
+and #30. A decision that outlives its spec is an ADR (a short decision record) in
+`docs/adr/`, and a change
 to how the parts fit goes into
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) in the same pull request.
 
@@ -198,8 +223,8 @@ with the shared header, theme and data already wired in.
 
 ### Code authoring
 
-- **Shared code first.** UI comes from `@orchard/ui` and data from
-  `@orchard/data`. An app imports their source, so a change in a library shows
+- **Shared code first.** UI comes from the package `@orchard/ui` and data from
+  the package `@orchard/data`. An app imports their source, so a change in a library shows
   in the app on the next build with no version to raise.
 - **A lint rule enforces it.** Under `apps/*` and `templates/*`, any import
   that is not on the allow list fails
@@ -230,7 +255,8 @@ check, tests, a build of every library and a production build of every app
 ([Repository commands](#repository-commands)). It needs no Databricks account.
 
 - **Only what changed runs again.** Type checks, tests and builds are tasks
-  with a cache. A change in one app re-runs that app's tasks; a change in a
+  with a cache: a task whose inputs are unchanged is skipped and its earlier
+  result reused. A change in one app re-runs that app's tasks; a change in a
   library re-runs the library's and every app's ([The task cache](#the-task-cache)).
 - **The same command runs in CI.** The Checks workflow
   (`.github/workflows/checks.yml`) runs it on every pull request and every push
@@ -240,7 +266,8 @@ check, tests, a build of every library and a production build of every app
   repo's scripts against a stand-in Databricks CLI, and the
   [deployable app folder](#the-deployable-app-folder): that it builds, installs
   outside the repo and starts as far as sign-in.
-- **Builds can be told apart.** Every build has a build hash, and CI prints
+- **Builds can be told apart.** Every build has a build hash, a fingerprint
+  of its files, and CI prints
   each app's, so a build made on a laptop can be compared with CI's.
 - **AI rules and context.** Where the tests go is decided in the spec, not
   during implementation, and a ticket is not done until its tests exist and
@@ -255,12 +282,13 @@ check, tests, a build of every library and a production build of every app
 
 ### Pull request approval
 
-`main` is protected: every change arrives as a pull request, the `check` job
+The main branch, `main`, is protected: every change arrives as a pull request, the `check` job
 must pass, force pushes and deletion are off, and the rule applies to admins
 too.
 
-- **The changeset check** runs on pull requests as part of that job. It fails
-  a library change with no changeset, and any change to a library's version
+- **The changeset check** runs on pull requests as part of that job. A
+  changeset is a small file saying which library changed and what kind of
+  release that needs. The check fails a library change with no changeset, and any change to a library's version
   outside the release PR.
 - **An external review by another model** runs when a pull request is opened,
   and again when the `re-review` label is added
@@ -285,8 +313,9 @@ too.
 
 ### Library release
 
-The shared libraries are also published for apps outside this repo. Changesets
-waiting on `main` are gathered into a release PR; merging it raises the
+The shared packages are also set up to be published as versioned libraries,
+for apps outside this repo. Changesets waiting on `main` are gathered
+automatically into one pull request, the release PR; merging it raises the
 versions, and the publish job then publishes what the registry lacks
 ([Publishing the shared libraries](#publishing-the-shared-libraries)). It has
 not run against a real registry: until the owner sets the registry's address
@@ -302,15 +331,16 @@ release.
 A person runs `pnpm run deploy:app <name>` from a checkout, signed in to the
 workspace with their own Databricks CLI profile ([Deploying](#deploying)).
 
-- **One app at a time.** The command builds that app's deployable app folder,
-  uploads it and deploys it. No other app is built or touched, which
+- **One app at a time.** The command builds that app's deployable app folder
+  (the prebuilt files the platform runs), uploads it and deploys it. No other app is built or touched, which
   `check:deploy-isolation` can confirm.
 - **It is not tied to a merge.** Merging to `main` deploys nothing, and nothing
   stops a deploy from a branch or a dirty working tree. `build-info.json`
   records the commit and whether the tree was dirty.
 - **A shared change reaches an app only when that app is deployed again.** The
   person deploying decides which apps that is.
-- **A guard.** A build that was marked bad is refused, unless forced.
+- **A guard.** A build that someone marked as bad, by hand or through a
+  rollback, is refused, unless forced.
 - **AI rules and context.** None, and on purpose. Deploying takes a signed-in
   profile, and the standing rule for agents here is that they never handle
   credentials. The command is a single line and its output leaves out the
