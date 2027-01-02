@@ -128,18 +128,18 @@ Terms used below:
 - **Coding agent:** an AI model that reads the repo and writes or reviews
   code. **AI rules and context** are the files that tell it how to work here.
 
-| Step                    | What happens today                                                                                                                                                         | Automated?                                                   | How AI rules and context shape it                                                                                                              |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Planning                | Each piece of work is written up as a spec and split into tickets before any code is written.                                                                              | No. The owner does it with an AI assistant.                  | The assistant interviews the owner, writes the spec and cuts the tickets. Files in the repo tell it where to file them and which terms to use. |
-| App creation            | A new app is generated from a starter template kept in this repo, so it begins with the shared header, theme and data already connected.                                   | One command, run by a developer.                             | The repo's instructions for agents apply to the new app from the start. Nothing guides the creation itself.                                    |
-| Code authoring          | Developers and coding agents build an app's pages from the shared packages. An automatic code check rejects any other UI library, and formatting is fixed on every commit. | The code check and the formatting.                           | An instructions file and a step-by-step guide tell an agent to use the shared packages, and to add a missing component there, not in the app.  |
-| Build and testing       | One command checks everything: code style, types, tests and a production build of every app. GitHub runs the same command on every proposed change.                        | Yes, on every pull request.                                  | Each spec says where the tests go and what they must prove. A command can judge whether an agent's change reused the shared code.              |
-| Pull request approval   | Nothing reaches the main branch except through a pull request whose checks pass. A second AI model reviews it and comments. The repo owner decides when to merge.          | The checks and the AI review. No human approval is required. | The second model works from a written brief in the repo: what to read, what to look for and how to grade each finding.                         |
-| Library release         | The shared packages can also be published as versioned libraries for apps outside this repo. No package registry is set up, so nothing has been published.                 | Yes, once a registry exists.                                 | The terms are defined for agents. No rule tells an agent about the release note a library change needs.                                        |
-| Deployment              | A developer runs one command on their own machine to build one app and deploy it to the workspace. Merging a change deploys nothing.                                       | No.                                                          | None, on purpose: agents do not handle sign-in details, and when to deploy is a person's decision.                                             |
-| Rollback                | One command puts an app back on its last good build without rebuilding, and flags the bad build so it cannot be deployed again by accident.                                | No. A person runs it.                                        | The terms are defined for agents. Nothing tells an agent when to roll back.                                                                    |
-| Monitoring and alerting | Nothing. The deploy command confirms that the app started. Nobody is told if it breaks later.                                                                              | No.                                                          | None.                                                                                                                                          |
-| Upkeep                  | Dependencies and tool versions are updated by hand.                                                                                                                        | No.                                                          | The AI reviewer checks that the docs kept up with a change. The rules themselves are edited by hand.                                           |
+| Step                    | What happens today                                                                                                                                                         | Automated?                                                   | How AI rules and context shape it                                                                                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Planning                | Each piece of work is written up as a spec and split into tickets before any code is written.                                                                              | No. The owner does it with an AI assistant.                  | The assistant interviews the owner, writes the spec and cuts the tickets. Files in the repo give the order of the steps, where to file the results and which terms to use. |
+| App creation            | A new app is generated from a starter template kept in this repo, so it begins with the shared header, theme and data already connected.                                   | One command, run by a developer.                             | The repo's instructions for agents apply to the new app from the start. Nothing guides the creation itself.                                                                |
+| Code authoring          | Developers and coding agents build an app's pages from the shared packages. An automatic code check rejects any other UI library, and formatting is fixed on every commit. | The code check and the formatting.                           | An instructions file and a step-by-step guide tell an agent to use the shared packages, and to add a missing component there, not in the app.                              |
+| Build and testing       | One command checks everything: code style, types, tests and a production build of every app. GitHub runs the same command on every proposed change.                        | Yes, on every pull request.                                  | Each spec says where the tests go and what they must prove. A command can judge whether an agent's change reused the shared code.                                          |
+| Pull request approval   | Nothing reaches the main branch except through a pull request whose checks pass. A second AI model reviews it and comments. The repo owner decides when to merge.          | The checks and the AI review. No human approval is required. | The second model works from a written brief in the repo: what to read, what to look for and how to grade each finding.                                                     |
+| Library release         | The shared packages can also be published as versioned libraries for apps outside this repo. No package registry is set up, so nothing has been published.                 | Yes, once a registry exists.                                 | The terms are defined for agents, and a rule tells them a library change needs a release note.                                                                             |
+| Deployment              | A developer runs one command on their own machine to build one app and deploy it to the workspace. Merging a change deploys nothing.                                       | No.                                                          | None, on purpose: agents do not handle sign-in details, and when to deploy is a person's decision.                                                                         |
+| Rollback                | One command puts an app back on its last good build without rebuilding, and flags the bad build so it cannot be deployed again by accident.                                | No. A person runs it.                                        | The terms are defined for agents. Nothing tells an agent when to roll back.                                                                                                |
+| Monitoring and alerting | Nothing. The deploy command confirms that the app started. Nobody is told if it breaks later.                                                                              | No.                                                          | None.                                                                                                                                                                      |
+| Upkeep                  | Dependencies and tool versions are updated by hand.                                                                                                                        | No.                                                          | The AI reviewer checks that the docs kept up with a change. The rules themselves are edited by hand.                                                                       |
 
 The headings below give the detail for each step, with the commands and file
 names, and link to the fuller sections of this README. The gaps are collected
@@ -158,21 +158,28 @@ for one kind of task). Two kinds exist, and only the first is in this repo.
 | File                                     | What it gives an agent                                                                                                                                                                                               |
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CLAUDE.md`                              | Where issues live, which triage labels exist, where the domain docs are, and the rule to reuse the shared packages.                                                                                                  |
+| `docs/agents/workflow.md`                | The dev workflow: the steps in order, where the owner signs off, branching, testing, checks, docs, and the rules on credentials.                                                                                     |
+| `.claude/agents/ticket-implementer.md`   | The agent that implements one ticket in its own git worktree, and when it must stop and ask.                                                                                                                         |
 | `.claude/skills/building-app-ui/`        | The steps for building a page from `@orchard/ui`, loaded when the task is UI.                                                                                                                                        |
 | `docs/agents/`                           | How to publish a spec and its tickets as issues and sub-issues, the label for work an agent may take (`ready-for-agent`) and for work a person must do (`ready-for-human`), and how to read the glossaries and ADRs. |
 | `GLOSSARY-MAP.md`, `scripts/GLOSSARY.md` | One meaning for each term (build hash, mark, rollback deployment, changeset), so specs, tickets, code and tests use the same words.                                                                                  |
 | `docs/adr/`, `docs/ARCHITECTURE.md`      | Decisions already made and how the parts fit. An agent is told to say so when its change goes against an ADR.                                                                                                        |
 | `.github/codex/review.md`                | The external reviewer's brief: what to read, what to look for and how to grade a finding.                                                                                                                            |
 
-**Not in the repo:** the workflow that ties the steps together. It lives in the
-maintainer's own agent configuration and a public set of engineering skills
-(`mattpocock/skills`), which `docs/agents/` configures for this repo. That
-workflow is what sets the order (interview, spec, tickets, implementation,
-review, docs, checks, pull request), stops for the owner between steps, gives
-each ticket to its own agent in its own git worktree, and has a second model
-review the whole branch before a pull request is opened. Someone else who
-clones this repo gets the files above and none of that
-([Shared agent workflow](#shared-agent-workflow)).
+The workflow that ties the steps together is in the repo too, in
+`docs/agents/workflow.md`, with the agent that implements a ticket in
+`.claude/agents/ticket-implementer.md`. It sets the order (interview, spec,
+visual design, tickets, implementation, review, docs, checks, pull request,
+external review), stops for the owner between steps, gives each ticket to its
+own agent in its own git worktree, and has a second model review the whole
+branch before a pull request is opened. It was added after the work described
+in this README was done; until then it lived only in the maintainer's own
+agent configuration.
+
+**Not in the repo:** the skills the workflow calls. They are a public set of
+engineering skills (`mattpocock/skills`) and a design skill, which each person
+installs for themself, and the choice of reviewer model is each person's own
+setting ([Shared agent workflow](#shared-agent-workflow)).
 
 Rules an agent reads are guidance, not enforcement. The one place this was
 measured, [point 4](#point-4-does-a-coding-agent-reuse-the-shared-packages),
@@ -197,7 +204,9 @@ to how the parts fit goes into
   blocking conventions, the triage labels, and the glossary, so a ticket names
   things as the code does. Each spec also says where its tests go and what
   each must prove, which the later steps are held to.
-- **Not handled:** the skills and their order are not in the repo.
+- **In the repo:** the order of these steps and where the owner signs off
+  (`docs/agents/workflow.md`). The skills themselves are installed by each
+  person.
 
 ### App creation
 
@@ -275,7 +284,7 @@ check, tests, a build of every library and a production build of every app
   reuse of the shared packages ([Agent test tooling](#agent-test-tooling)).
   One lesson from the work on the libraries: an agent reported the checks as passing when the
   result had been restored from the task cache, and a failing test was missed.
-  Nothing in the repo tells an agent to force the tasks it is relying on.
+  The workflow now tells an agent to force the tasks it is relying on.
 - **Not handled:** no test opens a running app in a browser or runs against a
   workspace, and there is no coverage target
   ([What this POC cannot show](#what-this-poc-cannot-show)).
@@ -300,8 +309,8 @@ too.
   spec the pull request links, the architecture doc), what to look for in
   order, and four grades for a finding, from `blocker` to `question`. It is
   told that another model wrote the code and to look for what that model
-  missed. Before a pull request is opened, the maintainer's workflow also has
-  a second model review the whole branch against the spec, and it holds that
+  missed. Before a pull request is opened, the workflow
+  (`docs/agents/workflow.md`) also has a second model review the whole branch against the spec, and it holds that
   a `blocker` or `major` finding is never dismissed without the owner's word.
 - **No human approval is required.** The repo has one maintainer, and GitHub
   does not let an author approve their own pull request. Merging is the
@@ -323,8 +332,8 @@ and token, the publish job skips. Apps in this repo are not affected by a
 release.
 
 - **AI rules and context.** The glossary defines the terms (changeset, release
-  PR, version run). No rule in `CLAUDE.md` tells an agent that a library change
-  needs a changeset: it learns that from this README or from the failing check.
+  PR, version run). `CLAUDE.md` tells an agent that a change under `packages/*`
+  needs a changeset, and the check fails without one.
 
 ### Deployment
 
@@ -1887,16 +1896,22 @@ without building it again, but no command does that.
 
 ### Shared agent workflow
 
-The rules and context an agent needs are in the repo
-([AI rules and context](#ai-rules-and-context)); the workflow that uses them is
-not. It is one maintainer's configuration. A team would need to decide which
-parts become the repo's own: the order of the steps and where a person signs
-off, who may start an agent on a ticket, which models write and which review,
-and the rules that today exist only as that maintainer's habits (no credentials
-in an agent's hands, no finding dismissed without the owner). Two gaps found
-along the way belong here too: nothing tells an agent that a library change
-needs a changeset, and nothing tells it to run the checks it relies on without
-the task cache.
+The dev workflow is in the repo (`docs/agents/workflow.md`), but it was written
+by and for one maintainer, and nobody else has followed it here. A team would
+need to settle:
+
+- **What each person installs.** The workflow calls skills from a public
+  plugin and a design skill, and a reviewer model set in each person's own
+  configuration. Nothing in the repo installs or pins them, so two people can
+  run different versions of the same step.
+- **Where a person signs off.** The workflow stops for "the owner" after each
+  step. With several people, who that is for a spec, a ticket and a merge is
+  an [ownership](#ownership) question.
+- **Which models write and which review,** and who pays for them. The defaults
+  in the workflow are one maintainer's choices.
+- **Whether guidance is enough.** The workflow is read by an agent, not
+  enforced. Only the pre-merge checks, the changeset check and branch
+  protection would stop an agent that skipped a step.
 
 ### Ownership
 
