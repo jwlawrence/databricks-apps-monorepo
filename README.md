@@ -6,9 +6,11 @@ full plan is the spec in GitHub issue #1. Per-app rollback, added afterwards, is
 the spec in issue #18, and publishing the shared packages as versioned
 libraries is the spec in issue #30.
 
-This README is the POC's result. The [results](#results) come first, then how to
-repeat them, the evidence, and what the POC cannot show. How the parts fit
-together, with the deploy and rollback flows, is in
+This README is the POC's result. The [results](#results) come first, then the
+[path to production](#path-to-production) as it stands today, how to
+repeat them, the evidence, what the POC cannot show, and the
+[next steps](#next-steps-if-the-platform-goes-forward) if the platform goes
+forward. How the parts fit together, with the deploy and rollback flows, is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The terms used for builds and
 rollbacks, and for libraries and releases, are in
 [scripts/GLOSSARY.md](scripts/GLOSSARY.md).
@@ -99,6 +101,355 @@ header and tints the page, in light and dark mode. Write its value as six
 lowercase hex digits that a CSS minifier cannot shorten (not `#aabbcc` or
 `#ff0000`), because the tests look for that text in the built styles. React and
 AppKit's UI library are peer dependencies, so an app bundles one copy of each.
+
+## Path to Production
+
+How a change gets from an idea to a running app in this repo today, step by
+step, and where nothing is in place yet. It is written for a reader who has
+not seen the repo before.
+
+The short version: the repo holds several small web apps and the code they
+share. Planning, writing, checking and reviewing a change are well covered,
+mostly by automatic checks and by AI coding agents working to written rules.
+Getting a change onto the platform is one manual command per app. After that,
+nothing watches the app.
+
+Terms used below:
+
+- **App:** one web application in `apps/`. Each is deployed on its own as a
+  Databricks App, the platform's name for a hosted web app.
+- **Shared packages:** code in `packages/` that every app uses: one package
+  for UI components and theme, one for data.
+- **Workspace:** the Databricks environment the apps are deployed to.
+- **Spec and tickets:** a spec is a written plan for a piece of work, kept as
+  a GitHub issue. Tickets are the smaller tasks it is split into.
+- **Pull request and checks:** a pull request is a proposed change to the
+  main branch. Checks are the automatic tests GitHub runs on it.
+- **Coding agent:** an AI model that reads the repo and writes or reviews
+  code. **AI rules and context** are the files that tell it how to work here.
+
+| Step                    | What happens today                                                                                                                                                         | Automated?                                                                                                                             | How AI rules and context shape it                                                                                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Planning                | Each piece of work is written up as a spec and split into tickets before any code is written.                                                                              | No. The owner does it with an AI assistant.                                                                                            | The assistant interviews the owner, writes the spec and cuts the tickets. Files in the repo give the order of the steps, where to file the results and which terms to use. |
+| App creation            | A new app is generated from a starter template kept in this repo, so it begins with the shared header, theme and data already connected.                                   | One command, run by a developer.                                                                                                       | The repo's instructions for agents apply to the new app from the start. Nothing guides the creation itself.                                                                |
+| Code authoring          | Developers and coding agents build an app's pages from the shared packages. An automatic code check rejects any other UI library, and formatting is fixed on every commit. | The code check and the formatting.                                                                                                     | An instructions file and a step-by-step guide tell an agent to use the shared packages, and to add a missing component there, not in the app.                              |
+| Build and testing       | One command checks everything: code style, types, tests and a production build of every app. GitHub runs the same command on every proposed change.                        | Yes, on every pull request.                                                                                                            | Each spec says where the tests go and what they must prove. A command can judge whether an agent's change reused the shared code.                                          |
+| Pull request approval   | Nothing reaches the main branch except through a pull request whose checks pass. A second AI model reviews it and comments. The repo owner decides when to merge.          | The checks and the AI review. No human approval is required while there is one contributor; with more than one, a person must approve. | The second model works from a written brief in the repo: what to read, what to look for and how to grade each finding.                                                     |
+| Library release         | The shared packages can also be published as versioned libraries for apps outside this repo. No package registry is set up, so nothing has been published.                 | Yes, once a registry exists.                                                                                                           | The terms are defined for agents, and a rule tells them a library change needs a release note.                                                                             |
+| Deployment              | A developer runs one command on their own machine to build one app and deploy it to the workspace. Merging a change deploys nothing.                                       | No. A workflow that deploys after each merge is possible, and not built.                                                               | None, on purpose: agents do not handle sign-in details, and when to deploy is a person's decision.                                                                         |
+| Rollback                | One command puts an app back on its last good build without rebuilding, and flags the bad build so it cannot be deployed again by accident.                                | No. A person runs it. Running it automatically when a deploy fails is possible, and not built.                                         | The terms are defined for agents. Nothing tells an agent when to roll back.                                                                                                |
+| Monitoring and alerting | Nothing. The deploy command confirms that the app started. Nobody is told if it breaks later.                                                                              | No.                                                                                                                                    | None.                                                                                                                                                                      |
+| Upkeep                  | Dependencies and tool versions are updated by hand.                                                                                                                        | No. An update bot such as Dependabot could open the update pull requests; none is set up.                                              | The AI reviewer checks that the docs kept up with a change. The rules themselves are edited by hand.                                                                       |
+
+The headings below give the detail for each step, with the commands and file
+names, and link to the fuller sections of this README. The gaps are collected
+under [Next steps](#next-steps-if-the-platform-goes-forward).
+
+### AI rules and context
+
+"Automated" is not the whole of it. Most of the work in this repo was done by
+coding agents, and several steps that no workflow runs are still held to a
+shape by rules and context that an agent reads: instruction files, glossaries,
+decision records, and skills (a skill is a set of written steps an agent loads
+for one kind of task). Two kinds exist, and only the first is in this repo.
+
+**In the repo**, so every clone and every agent gets it:
+
+| File                                     | What it gives an agent                                                                                                                                                                                                                                  |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CLAUDE.md`                              | Where issues live, which triage labels exist, where the domain docs are, the rules that always apply (no commits to `main`, checks before a pull request, a changeset for a library change, no credentials), and the rule to reuse the shared packages. |
+| `docs/agents/workflow.md`                | The dev workflow: the steps in order, where the owner signs off, branching, testing, checks, docs, and the rules on credentials.                                                                                                                        |
+| `.claude/agents/ticket-implementer.md`   | The agent that implements one ticket in its own git worktree, and when it must stop and ask.                                                                                                                                                            |
+| `.claude/skills/building-app-ui/`        | The steps for building a page from `@orchard/ui`, loaded when the task is UI.                                                                                                                                                                           |
+| `docs/agents/`                           | How to publish a spec and its tickets as issues and sub-issues, the label for work an agent may take (`ready-for-agent`) and for work a person must do (`ready-for-human`), and how to read the glossaries and ADRs.                                    |
+| `GLOSSARY-MAP.md`, `scripts/GLOSSARY.md` | One meaning for each term (build hash, mark, rollback deployment, changeset), so specs, tickets, code and tests use the same words.                                                                                                                     |
+| `docs/adr/`, `docs/ARCHITECTURE.md`      | Decisions already made and how the parts fit. An agent is told to say so when its change goes against an ADR.                                                                                                                                           |
+| `.github/codex/review.md`                | The external reviewer's brief: what to read, what to look for and how to grade a finding.                                                                                                                                                               |
+
+The workflow that ties the steps together is in the repo too, in
+`docs/agents/workflow.md`, with the agent that implements a ticket in
+`.claude/agents/ticket-implementer.md`. It sets the order (interview, spec,
+visual design, tickets, implementation, review, docs, checks, pull request,
+external review), stops for the owner between steps, gives each ticket to its
+own agent in its own git worktree, and has a second model review the whole
+branch before a pull request is opened. It was added after the work described
+in this README was done; until then it lived only in the maintainer's own
+agent configuration.
+
+**Not in the repo:** the skills the workflow calls. They are a public set of
+engineering skills (`mattpocock/skills`) and a design skill, which each person
+installs for themself, and the choice of reviewer model is each person's own
+setting ([Shared agent workflow](#shared-agent-workflow)).
+
+Rules an agent reads are guidance, not enforcement. The one place this was
+measured, [point 4](#point-4-does-a-coding-agent-reuse-the-shared-packages),
+passed with the guidance and also without it. Where a rule matters, a check
+backs it: the lint rule, the changeset check, the pre-merge checks.
+
+### Planning
+
+No code is written until the work is planned. Work starts as a spec in a
+GitHub issue, broken into tickets as its sub-issues
+(`docs/agents/issue-tracker.md`). The specs so far are issues #1, #18, #29
+and #30. A decision that outlives its spec is an ADR (a short decision record) in
+`docs/adr/`, and a change
+to how the parts fit goes into
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) in the same pull request.
+
+- **AI rules and context.** Nothing here is automated, but little is free-form.
+  A skill interviews the owner until each open decision is settled, a second
+  writes the spec and publishes it as an issue, and a third cuts it into
+  tickets with the blockers between them. All four specs were written this
+  way. The repo supplies what they need: the tracker and its sub-issue and
+  blocking conventions, the triage labels, and the glossary, so a ticket names
+  things as the code does. Each spec also says where its tests go and what
+  each must prove, which the later steps are held to.
+- **In the repo:** the order of these steps and where the owner signs off
+  (`docs/agents/workflow.md`). The skills themselves are installed by each
+  person.
+
+### App creation
+
+A new app is made from `templates/orchard-app` with one `databricks apps init`
+command, then installed, built once and committed
+([Adding an app from the template](#adding-an-app-from-the-template)). It starts
+with the shared header, theme and data already wired in.
+
+- **Picked up without registration.** The task runner, the pre-merge checks
+  and the deployable app folder tests find the app in `apps/` by themselves. The one manual step is a row in the
+  [layout](#layout) table.
+- **The Databricks App is not created here.** The first `deploy:app` creates
+  it in the workspace, under the app's folder name.
+- **AI rules and context.** An agent working in the new app gets the root
+  `CLAUDE.md` and the project skill from its first session, because both
+  belong to the repo and not to the app. The template cannot carry its own:
+  `init` does not copy a `CLAUDE.md` or `AGENTS.md`
+  ([custom template](#what-must-a-custom-template-contain-and-can-it-reference-workspace-packages)).
+  No skill covers creating an app; the steps are in this README.
+- **Not handled:** an app gets none of the template's later changes
+  ([Template drift](#template-drift)), and nothing assigns it an owner
+  ([Ownership](#ownership)).
+
+### Code authoring
+
+- **Shared code first.** UI comes from the package `@orchard/ui` and data from
+  the package `@orchard/data`. An app imports their source, so a change in a library shows
+  in the app on the next build with no version to raise.
+- **A lint rule enforces it.** Under `apps/*` and `templates/*`, any import
+  that is not on the allow list fails
+  ([The lint rule](#the-lint-rule-against-other-ui-libraries), with what it
+  cannot see).
+- **AI rules and context.** The `## Shared packages` section of the root
+  `CLAUDE.md` and the skill in `.claude/skills/building-app-ui/` tell an agent
+  to reuse the shared packages and to add what is missing to `@orchard/ui`, not
+  to the app. The glossary and the ADRs give it the repo's terms and past
+  decisions. Whether the guidance works was
+  [point 4](#point-4-does-a-coding-agent-reuse-the-shared-packages): the agent
+  reused the shared table, and so did the control run without the guidance.
+  Tickets are implemented one per agent, each in its own git worktree on a
+  branch cut from the spec's branch.
+- **Formatting and types.** Biome formats and lints; the pre-commit hook runs
+  it on staged files. TypeScript is strict everywhere.
+- **Running locally.** `pnpm --filter <app> run dev`, which needs a signed-in
+  Databricks CLI and a `.env` ([Run an app locally](#run-an-app-locally)).
+- **A library change** also needs a changeset in the same pull request
+  ([Changing a library](#changing-a-library)).
+- **Not handled:** the apps use hard-coded data, so there is no practice yet
+  for developing against governed data.
+
+### Build and testing
+
+One command, `pnpm run check`, is the pre-merge check: lint and format, type
+check, tests, a build of every library and a production build of every app
+([Repository commands](#repository-commands)). It needs no Databricks account.
+
+- **Only what changed runs again.** Type checks, tests and builds are tasks
+  with a cache: a task whose inputs are unchanged is skipped and its earlier
+  result reused. A change in one app re-runs that app's tasks; a change in a
+  library re-runs the library's and every app's ([The task cache](#the-task-cache)).
+- **The same command runs in CI.** The Checks workflow
+  (`.github/workflows/checks.yml`) runs it on every pull request and every push
+  to `main`, and restores the cache between runs. On a push to `main` it also
+  forces the tests that build the real apps.
+- **What the tests cover.** Each app's own tests, the shared packages, the
+  repo's scripts against a stand-in Databricks CLI, and the
+  [deployable app folder](#the-deployable-app-folder): that it builds, installs
+  outside the repo and starts as far as sign-in.
+- **Builds can be told apart.** Every build has a build hash, a fingerprint
+  of its files, and CI prints
+  each app's, so a build made on a laptop can be compared with CI's.
+- **AI rules and context.** Where the tests go is decided in the spec, not
+  during implementation, and a ticket is not done until its tests exist and
+  pass. `pnpm run check:agent-diff` judges an agent's change to an app for
+  reuse of the shared packages ([Agent test tooling](#agent-test-tooling)).
+  One lesson from the work on the libraries: an agent reported the checks as passing when the
+  result had been restored from the task cache, and a failing test was missed.
+  The workflow now tells an agent to force the tasks it is relying on.
+- **Not handled:** no test opens a running app in a browser or runs against a
+  workspace, and there is no coverage target
+  ([What this POC cannot show](#what-this-poc-cannot-show)).
+
+### Pull request approval
+
+The main branch, `main`, is protected: every change arrives as a pull request, the `check` job
+must pass, force pushes and deletion are off, and the rule applies to admins
+too.
+
+- **The changeset check** runs on pull requests as part of that job. A
+  changeset is a small file saying which library changed and what kind of
+  release that needs. The check fails a library change with no changeset, and any change to a library's version
+  outside the release PR.
+- **An external review by another model** runs when a pull request is opened,
+  and again when the `re-review` label is added
+  (`.github/workflows/codex-review.yml`). It posts its findings as a comment.
+  It is not a required check, so a failed or missing review does not block a
+  merge.
+- **AI rules and context.** The reviewer's brief is in the repo
+  (`.github/codex/review.md`). It names what to read first (`CLAUDE.md`, the
+  spec the pull request links, the architecture doc), what to look for in
+  order, and four grades for a finding, from `blocker` to `question`. It is
+  told that another model wrote the code and to look for what that model
+  missed. Before a pull request is opened, the workflow
+  (`docs/agents/workflow.md`) also has a second model review the whole branch against the spec, and it holds that
+  a `blocker` or `major` finding is never dismissed without the owner's word.
+- **No human approval is required yet.** The repo has one maintainer, and
+  GitHub does not let an author approve their own pull request. Merging is the
+  owner's decision.
+- **With more than one contributor, a human approval is required to merge.**
+  That is the rule from the day a second person contributes: branch protection
+  on `main` is changed to require one approving review from someone other than
+  the author, on top of the passing checks. The AI review stays a second
+  opinion and never counts as the approval. The setting is one number in the
+  repo's branch protection, and it is 0 today.
+- **Not handled:** there is no `CODEOWNERS` file and no rule for who reviews a
+  change to a shared library ([Ownership](#ownership)). A pull request that a
+  workflow or a bot opens gets no checks, or no review, without a person's
+  help ([Releasing](#releasing), [Dependency upkeep](#dependency-upkeep)).
+
+### Library release
+
+The shared packages are also set up to be published as versioned libraries,
+for apps outside this repo. Changesets waiting on `main` are gathered
+automatically into one pull request, the release PR; merging it raises the
+versions, and the publish job then publishes what the registry lacks
+([Publishing the shared libraries](#publishing-the-shared-libraries)). It has
+not run against a real registry: until the owner sets the registry's address
+and token, the publish job skips. Apps in this repo are not affected by a
+release.
+
+- **AI rules and context.** The glossary defines the terms (changeset, release
+  PR, version run). `CLAUDE.md` tells an agent that a change under `packages/*`
+  needs a changeset, and the check fails without one.
+
+### Deployment
+
+A person runs `pnpm run deploy:app <name>` from a checkout, signed in to the
+workspace with their own Databricks CLI profile ([Deploying](#deploying)).
+
+- **One app at a time.** The command builds that app's deployable app folder
+  (the prebuilt files the platform runs), uploads it and deploys it. No other app is built or touched, which
+  `check:deploy-isolation` can confirm.
+- **It is not tied to a merge.** Merging to `main` deploys nothing, and nothing
+  stops a deploy from a branch or a dirty working tree. `build-info.json`
+  records the commit and whether the tree was dirty.
+- **A shared change reaches an app only when that app is deployed again.** The
+  person deploying decides which apps that is.
+- **A guard.** A build that someone marked as bad, by hand or through a
+  rollback, is refused, unless forced.
+- **AI rules and context.** None, and on purpose. Deploying takes a signed-in
+  profile, and the standing rule for agents here is that they never handle
+  credentials. The command is a single line and its output leaves out the
+  profile, host, user and app URL, so an agent that is given a profile name
+  can run it and its report can be pasted into a public issue. When to deploy,
+  and which apps, is a person's decision.
+- **Continuous delivery is possible, if wanted.** A GitHub Actions workflow
+  that runs after a merge to `main` could call the same `deploy:app` command
+  for each app whose build changed. Nothing in the design prevents it: the
+  build needs no credentials, every build has a build hash to compare with
+  what is running, and the command already fails unless the app ends up
+  running. It is not built, and it needs two things first: a way for the
+  workflow to sign in to the workspace, and deploy state that is not tied to
+  one person ([Deploys from CI](#2-deploys-from-ci)). Deploying by hand after a
+  merge stays a valid choice, for example where a release needs a person's
+  go-ahead.
+- **Not handled:** deploys from CI, a deploy identity other than a person,
+  environments and promotion, and a view of what each app is running
+  ([steps 1 to 3](#1-shared-deploy-state-and-a-what-is-deployed-command)).
+
+### Rollback
+
+`pnpm run rollback:app <name>` puts one app back on its last good build without
+building, and marks the build it replaced as bad so that it cannot be deployed
+again by accident ([Rolling an app back](#rolling-an-app-back)). `main` is not
+changed: the fix or revert still goes through a pull request. Marks belong to
+the user who made them, and a rollback restores code only
+([Rollback and data](#rollback-and-data)).
+
+- **Automatic rollback when a deploy fails is possible, and partly there
+  already.** In the one failure tried, a server that exits at startup, the
+  platform kept the previous deployment active, so the app never left its
+  last good build ([The recorded live run](#the-recorded-live-run)). What is
+  left to a person is running `rollback:app` afterwards, which marks the
+  failed build bad so that it cannot be deployed again, and starts the app if
+  it is stopped. A deploy script or workflow could do that itself, but an
+  error from `deploy:app` is not enough of a trigger by itself. The command
+  also fails before any deployment exists: on a build error, when the guard
+  refuses a build marked bad, or when the upload fails. A rollback then would
+  mark the healthy running build bad and move the app to an older one. The
+  automation has to confirm that this attempt created a deployment and that
+  the deployment failed, for example by recording its deployment id, and
+  otherwise report the error and leave the app and the marks alone.
+  It is not built. A failure during install or
+  build was not tried, so whether the previous deployment stays active then is
+  not known.
+- **A deploy that succeeds and is still broken is a different case.** Nothing
+  detects it, so nothing could roll it back. That needs a check of the running
+  app first ([Post-deploy verification](#post-deploy-verification)).
+
+- **AI rules and context.** The glossary defines mark, target, guard and
+  rollback deployment, and the command ends by saying that the fix still has
+  to go through a pull request. No rule or skill tells an agent when to roll
+  back; that is a person's call.
+
+### Monitoring and alerting
+
+Nothing in this repo monitors a running app, and nothing alerts anyone.
+
+- **At deploy time only.** `deploy:app` and `rollback:app` read the app back
+  once and fail unless the new deployment is active and the app is running.
+  After that, nothing looks again.
+- **By hand.** `databricks apps logs <name>` prints an app's logs, and the
+  workspace shows each app's state and deployment history. `rollback:app
+  <name> --list` prints the history with the commit of each build.
+- **Not handled:** health checks, uptime or error alerts, log collection,
+  usage and cost. An app that starts and then serves a broken page is found by
+  a person ([Post-deploy verification](#post-deploy-verification)). What the
+  platform itself offers here was not looked into.
+- **AI rules and context.** None. No agent watches an app, reads its logs on a
+  schedule or triages a failure.
+
+### Upkeep
+
+Dependencies are raised by hand, and so are the pnpm version the repo pins and
+the Node version CI uses. AppKit is on one exact version across the apps and the
+template. Nothing opens update pull requests.
+
+- **An update bot could take this over.** Dependabot or Renovate can open a
+  pull request for each outdated dependency, GitHub Action and tool version,
+  and the pre-merge checks then say whether the update is safe to merge. It is
+  not set up and was not tried. Three things in this repo need handling first,
+  listed under [Dependency upkeep](#dependency-upkeep): a bot's change to a
+  shared library needs a changeset, the AI review skips Dependabot's pull
+  requests, and each app keeps its own copy of the dependency overrides.
+- **Still a person's work either way:** an AppKit upgrade across every app,
+  which can need code changes, and bringing an app up to date with the
+  template ([Template drift](#template-drift)).
+
+- **AI rules and context.** Docs are kept up by rule, not by a check: a change
+  to how the parts fit updates the architecture doc in the same pull request,
+  and the external reviewer is told to grade a stale one as `major`. Nothing
+  keeps the rules themselves up to date: `CLAUDE.md`, the skill and the
+  glossary are edited by hand.
 
 ## Setup
 
@@ -1527,6 +1878,159 @@ Not yet seen: a commit that changes one app running only that app's tasks and
 `test:app-folder` on GitHub, a pull request restoring `main`'s entry, and the
 forced test on a push to `main`. The last two can only be seen after the merge.
 
+## Next steps if the platform goes forward
+
+None of this is built, and none of it is planned here. Each item depends on how
+the adopting organization runs its workspaces: who may deploy, which identities
+exist, how many environments there are and who owns an app. Those answers were
+not known for this POC, so the items are written as questions to settle first
+and a likely shape, not as designs. They are in the order they depend on each
+other. Reading governed data is not repeated here; it is the first line of
+[What this POC cannot show](#what-this-poc-cannot-show).
+
+### 1. Shared deploy state and a "what is deployed" command
+
+Everything a deploy touches is keyed on the signed-in user. `deploy:app` uploads
+to a folder under that user's workspace home, and the marks file sits beside it
+(`scripts/deploy.ts`, `scripts/marks-store.ts`). A second deployer, a person or
+a service principal, would upload somewhere else and see no marks, so
+[the guard in `deploy:app`](#the-guard-in-deployapp) would not apply to them.
+
+- **Likely shape:** one shared workspace location for the app folders and the
+  marks, and a read-only command that shows, for each app, the commit and build
+  hash of its active deployment, whether that build is marked, and how it
+  compares with `main`.
+- **Read the active deployment, not the uploaded folder.** The folder is ahead
+  of the app after a failed deploy and after a rollback.
+- **A move must not fail open.** A missing marks file reads as "no marks", so
+  pointing the commands at a new location would drop every mark without a word.
+- **Two deployers at once are not handled.** Marks are read and written as a
+  whole file, and a deploy deletes and then uploads one folder.
+- **To settle first:** where a shared location may live and who may write to
+  it, whether a deploy accepts a source path outside a user's home, and whether
+  a second identity can read the snapshot folders. None of these was tried.
+
+This comes first because deploys from CI are unsafe without it.
+
+### 2. Deploys from CI
+
+`deploy:app` is run by hand with a personal profile. A team would deploy on
+merge, signed in as a service principal.
+
+- **Sign-in.** The documented way without a stored secret needs a federation
+  policy that account admins create, which Free Edition cannot do
+  ([GitHub Actions](#can-github-actions-sign-in-on-free-edition)). The
+  organization's own identity setup decides this, not the repo.
+- **Which apps to deploy.** Not "the apps the last commit touched", which is
+  what the [task cache](#the-task-cache) answers for checks. An app needs a
+  deploy when the build hash of `main` differs from the build hash it is
+  running, so this step needs the command from step 1.
+- **Who may deploy what.** The service principal needs permission to manage
+  each app. Whether one principal deploys every app, or each team has its own,
+  is an ownership question (below).
+
+### 3. Environments and promotion
+
+There is one workspace and no notion of dev, staging and production. The build
+hash would let the same build be promoted from one environment to the next
+without building it again, but no command does that.
+
+- **To settle first:** how many environments there are, whether each is its own
+  workspace, and whether the per-app `databricks.yml` files, which `deploy:app`
+  does not use today, should describe them as bundle targets.
+- **Not provable on Free Edition,** which has one workspace and at most three
+  apps.
+
+### Shared agent workflow
+
+The dev workflow is in the repo (`docs/agents/workflow.md`), but it was written
+by and for one maintainer, and nobody else has followed it here. A team would
+need to settle:
+
+- **What each person installs.** The workflow calls skills from a public
+  plugin and a design skill, and a reviewer model set in each person's own
+  configuration. Nothing in the repo installs or pins them, so two people can
+  run different versions of the same step.
+- **Where a person signs off.** The workflow stops for "the owner" after each
+  step. With several people, who that is for a spec, a ticket and a merge is
+  an [ownership](#ownership) question.
+- **Which models write and which review,** and who pays for them. The defaults
+  in the workflow are one maintainer's choices.
+- **Whether guidance is enough.** The workflow is read by an agent, not
+  enforced. Only the pre-merge checks, the changeset check and branch
+  protection would stop an agent that skipped a step.
+
+### Ownership
+
+Nothing says who approves a change to a shared library that every app compiles
+in, or who may deploy or roll back which app. The repo has no `CODEOWNERS`
+file, and `main` requires a passing check but no approval. Once there is more
+than one contributor, a human approval is required to merge
+([Pull request approval](#pull-request-approval)). With one maintainer
+neither would mean much; with several teams they are the first thing to decide,
+and the answers shape steps 1 and 2.
+
+### Deployment drift
+
+A library fix reaches an app only when that app is built and deployed again
+([point 3](#point-3-does-one-shared-change-reach-both-apps-with-separate-deploys)).
+After a bad library change, nothing shows which apps still run it. The command
+from step 1 would: each build records its commit in `build-info.json`.
+
+### Dependency upkeep
+
+AppKit is pinned to one exact version in both apps, the template and, as a
+range of that minor, the UI library's peer. Nothing opens update pull requests,
+and an AppKit upgrade across every app at once has not been rehearsed.
+
+An update bot is the usual answer. Dependabot is built into GitHub and is
+turned on with one file, `.github/dependabot.yml`; Renovate does the same job
+with more control over grouping and scheduling. Either can cover the npm
+packages, the GitHub Actions the workflows use, and grouped updates so that
+AppKit moves in every app in one pull request. Neither was tried here, so
+whether each handles this workspace's pnpm version and its `overrides` is not
+known. Three things an update bot would meet here:
+
+- A pull request that changes a library needs a changeset
+  ([Changing a library](#changing-a-library)), so a bot's would fail the check
+  until one is added.
+- The external review workflow skips pull requests that Dependabot opens,
+  because those runs get none of the repo's secrets. Such a pull request is
+  reviewed only when a person adds the `re-review` label. No bot has opened
+  one here.
+- Each app's `package.json` carries its own copy of the `overrides`, kept the
+  same as the root list by hand
+  ([above](#what-did-the-default-template-need-to-live-in-a-pnpm-workspace)).
+  A bot that updates one and not the other would make them drift.
+
+### Template drift
+
+`templates/orchard-app` is copied once, by `databricks apps init`. An app made
+from it gets none of the template's later changes, and nothing reports how far
+an app has fallen behind. A check that compares each app's scaffold files with
+the template would show it; bringing an app up to date would stay a person's
+work.
+
+### Post-deploy verification
+
+`deploy:app` reports that the app is running, and no more. A build that starts
+but serves a broken page is found by a person. A smoke check after each deploy
+that calls `rollback:app` when it fails would close that gap, and would extend
+automatic rollback from a deploy that fails to a deploy that succeeds and is
+broken. It would have to
+run only straight after a deploy: on Free Edition an app stops 24 hours after
+one, and a check on a timer would read that as a failure. The page sits behind
+workspace sign-in, so the check also needs an identity that may open the app.
+
+### Rollback and data
+
+A rollback restores an app's code and nothing else
+([Limits](#limits)). Neither app owns any state. Once one does, for example a
+Lakebase database or tables it writes, a build that changed the schema cannot
+be undone by redeploying the build before it. That needs its own rule, such as
+schema changes that the previous build can still read, before the first such
+app ships.
+
 ## Cut order and what was not done
 
 The spec set the order in which work would be dropped if time ran short.
@@ -1546,5 +2050,7 @@ Also not done:
   needed.
 - The free trial was not used.
 - A visual design round and an external model review were skipped on purpose
-  for the POC. The architecture doc was added later, with per-app rollback:
+  for the POC. The review workflow was added later and runs on pull requests
+  now ([Pull request approval](#pull-request-approval)). The architecture doc
+  was added later too, with per-app rollback:
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
