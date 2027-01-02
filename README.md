@@ -7,7 +7,9 @@ the spec in issue #18, and publishing the shared packages as versioned
 libraries is the spec in issue #30.
 
 This README is the POC's result. The [results](#results) come first, then how to
-repeat them, the evidence, and what the POC cannot show. How the parts fit
+repeat them, the evidence, what the POC cannot show, and the
+[next steps](#next-steps-if-the-platform-goes-forward) if the platform goes
+forward. How the parts fit
 together, with the deploy and rollback flows, is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The terms used for builds and
 rollbacks, and for libraries and releases, are in
@@ -1526,6 +1528,129 @@ were those of `main` before the change, and the forced step was skipped.
 Not yet seen: a commit that changes one app running only that app's tasks and
 `test:app-folder` on GitHub, a pull request restoring `main`'s entry, and the
 forced test on a push to `main`. The last two can only be seen after the merge.
+
+## Next steps if the platform goes forward
+
+None of this is built, and none of it is planned here. Each item depends on how
+the adopting organization runs its workspaces: who may deploy, which identities
+exist, how many environments there are and who owns an app. Those answers were
+not known for this POC, so the items are written as questions to settle first
+and a likely shape, not as designs. They are in the order they depend on each
+other. Reading governed data is not repeated here; it is the first line of
+[What this POC cannot show](#what-this-poc-cannot-show).
+
+### 1. Shared deploy state and a "what is deployed" command
+
+Everything a deploy touches is keyed on the signed-in user. `deploy:app` uploads
+to a folder under that user's workspace home, and the marks file sits beside it
+(`scripts/deploy.ts`, `scripts/marks-store.ts`). A second deployer, a person or
+a service principal, would upload somewhere else and see no marks, so
+[the guard in `deploy:app`](#the-guard-in-deployapp) would not apply to them.
+
+- **Likely shape:** one shared workspace location for the app folders and the
+  marks, and a read-only command that shows, for each app, the commit and build
+  hash of its active deployment, whether that build is marked, and how it
+  compares with `main`.
+- **Read the active deployment, not the uploaded folder.** The folder is ahead
+  of the app after a failed deploy and after a rollback.
+- **A move must not fail open.** A missing marks file reads as "no marks", so
+  pointing the commands at a new location would drop every mark without a word.
+- **Two deployers at once are not handled.** Marks are read and written as a
+  whole file, and a deploy deletes and then uploads one folder.
+- **To settle first:** where a shared location may live and who may write to
+  it, whether a deploy accepts a source path outside a user's home, and whether
+  a second identity can read the snapshot folders. None of these was tried.
+
+This comes first because deploys from CI are unsafe without it.
+
+### 2. Deploys from CI
+
+`deploy:app` is run by hand with a personal profile. A team would deploy on
+merge, signed in as a service principal.
+
+- **Sign-in.** The documented way without a stored secret needs a federation
+  policy that account admins create, which Free Edition cannot do
+  ([GitHub Actions](#can-github-actions-sign-in-on-free-edition)). The
+  organization's own identity setup decides this, not the repo.
+- **Which apps to deploy.** Not "the apps the last commit touched", which is
+  what the [task cache](#the-task-cache) answers for checks. An app needs a
+  deploy when the build hash of `main` differs from the build hash it is
+  running, so this step needs the command from step 1.
+- **Who may deploy what.** The service principal needs permission to manage
+  each app. Whether one principal deploys every app, or each team has its own,
+  is an ownership question (below).
+
+### 3. Environments and promotion
+
+There is one workspace and no notion of dev, staging and production. The build
+hash would let the same build be promoted from one environment to the next
+without building it again, but no command does that.
+
+- **To settle first:** how many environments there are, whether each is its own
+  workspace, and whether the per-app `databricks.yml` files, which `deploy:app`
+  does not use today, should describe them as bundle targets.
+- **Not provable on Free Edition,** which has one workspace and at most three
+  apps.
+
+### Ownership
+
+Nothing says who approves a change to a shared library that every app compiles
+in, or who may deploy or roll back which app. The repo has no `CODEOWNERS`
+file, and `main` requires a passing check but no approval. With one maintainer
+neither would mean much; with several teams they are the first thing to decide,
+and the answers shape steps 1 and 2.
+
+### Deployment drift
+
+A library fix reaches an app only when that app is built and deployed again
+([point 3](#point-3-does-one-shared-change-reach-both-apps-with-separate-deploys)).
+After a bad library change, nothing shows which apps still run it. The command
+from step 1 would: each build records its commit in `build-info.json`.
+
+### Dependency upkeep
+
+AppKit is pinned to one exact version in both apps, the template and, as a
+range of that minor, the UI library's peer. Nothing opens update pull requests,
+and an AppKit upgrade across every app at once has not been rehearsed. Three
+things an update bot would meet here:
+
+- A pull request that changes a library needs a changeset
+  ([Changing a library](#changing-a-library)), so a bot's would fail the check
+  until one is added.
+- The external review workflow skips pull requests that Dependabot opens,
+  because those runs get none of the repo's secrets. Such a pull request is
+  reviewed only when a person adds the `re-review` label. No bot has opened
+  one here.
+- Each app's `package.json` carries its own copy of the `overrides`, kept the
+  same as the root list by hand
+  ([above](#what-did-the-default-template-need-to-live-in-a-pnpm-workspace)).
+  A bot that updates one and not the other would make them drift.
+
+### Template drift
+
+`templates/orchard-app` is copied once, by `databricks apps init`. An app made
+from it gets none of the template's later changes, and nothing reports how far
+an app has fallen behind. A check that compares each app's scaffold files with
+the template would show it; bringing an app up to date would stay a person's
+work.
+
+### Post-deploy verification
+
+`deploy:app` reports that the app is running, and no more. A build that starts
+but serves a broken page is found by a person. A smoke check after each deploy
+that calls `rollback:app` when it fails would close that gap. It would have to
+run only straight after a deploy: on Free Edition an app stops 24 hours after
+one, and a check on a timer would read that as a failure. The page sits behind
+workspace sign-in, so the check also needs an identity that may open the app.
+
+### Rollback and data
+
+A rollback restores an app's code and nothing else
+([Limits](#limits)). Neither app owns any state. Once one does, for example a
+Lakebase database or tables it writes, a build that changed the schema cannot
+be undone by redeploying the build before it. That needs its own rule, such as
+schema changes that the previous build can still read, before the first such
+app ships.
 
 ## Cut order and what was not done
 
