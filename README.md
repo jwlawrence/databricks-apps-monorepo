@@ -391,9 +391,15 @@ the user who made them, and a rollback restores code only
   last good build ([The recorded live run](#the-recorded-live-run)). What is
   left to a person is running `rollback:app` afterwards, which marks the
   failed build bad so that it cannot be deployed again, and starts the app if
-  it is stopped. A deploy script or workflow could do that itself: `deploy:app`
-  exits with an error whenever the new deployment is not active and running,
-  and that exit is the trigger. It is not built. A failure during install or
+  it is stopped. A deploy script or workflow could do that itself, but an
+  error from `deploy:app` is not enough of a trigger by itself. The command
+  also fails before any deployment exists: on a build error, when the guard
+  refuses a build marked bad, or when the upload fails. A rollback then would
+  mark the healthy running build bad and move the app to an older one. The
+  automation has to confirm that this attempt created a deployment and that
+  the deployment failed, for example by recording its deployment id, and
+  otherwise report the error and leave the app and the marks alone.
+  It is not built. A failure during install or
   build was not tried, so whether the previous deployment stays active then is
   not known.
 - **A deploy that succeeds and is still broken is a different case.** Nothing
