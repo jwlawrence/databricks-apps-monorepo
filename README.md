@@ -128,18 +128,18 @@ Terms used below:
 - **Coding agent:** an AI model that reads the repo and writes or reviews
   code. **AI rules and context** are the files that tell it how to work here.
 
-| Step                    | What happens today                                                                                                                                                         | Automated?                                                   | How AI rules and context shape it                                                                                                                                          |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Planning                | Each piece of work is written up as a spec and split into tickets before any code is written.                                                                              | No. The owner does it with an AI assistant.                  | The assistant interviews the owner, writes the spec and cuts the tickets. Files in the repo give the order of the steps, where to file the results and which terms to use. |
-| App creation            | A new app is generated from a starter template kept in this repo, so it begins with the shared header, theme and data already connected.                                   | One command, run by a developer.                             | The repo's instructions for agents apply to the new app from the start. Nothing guides the creation itself.                                                                |
-| Code authoring          | Developers and coding agents build an app's pages from the shared packages. An automatic code check rejects any other UI library, and formatting is fixed on every commit. | The code check and the formatting.                           | An instructions file and a step-by-step guide tell an agent to use the shared packages, and to add a missing component there, not in the app.                              |
-| Build and testing       | One command checks everything: code style, types, tests and a production build of every app. GitHub runs the same command on every proposed change.                        | Yes, on every pull request.                                  | Each spec says where the tests go and what they must prove. A command can judge whether an agent's change reused the shared code.                                          |
-| Pull request approval   | Nothing reaches the main branch except through a pull request whose checks pass. A second AI model reviews it and comments. The repo owner decides when to merge.          | The checks and the AI review. No human approval is required. | The second model works from a written brief in the repo: what to read, what to look for and how to grade each finding.                                                     |
-| Library release         | The shared packages can also be published as versioned libraries for apps outside this repo. No package registry is set up, so nothing has been published.                 | Yes, once a registry exists.                                 | The terms are defined for agents, and a rule tells them a library change needs a release note.                                                                             |
-| Deployment              | A developer runs one command on their own machine to build one app and deploy it to the workspace. Merging a change deploys nothing.                                       | No.                                                          | None, on purpose: agents do not handle sign-in details, and when to deploy is a person's decision.                                                                         |
-| Rollback                | One command puts an app back on its last good build without rebuilding, and flags the bad build so it cannot be deployed again by accident.                                | No. A person runs it.                                        | The terms are defined for agents. Nothing tells an agent when to roll back.                                                                                                |
-| Monitoring and alerting | Nothing. The deploy command confirms that the app started. Nobody is told if it breaks later.                                                                              | No.                                                          | None.                                                                                                                                                                      |
-| Upkeep                  | Dependencies and tool versions are updated by hand.                                                                                                                        | No.                                                          | The AI reviewer checks that the docs kept up with a change. The rules themselves are edited by hand.                                                                       |
+| Step                    | What happens today                                                                                                                                                         | Automated?                                                                                                                             | How AI rules and context shape it                                                                                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Planning                | Each piece of work is written up as a spec and split into tickets before any code is written.                                                                              | No. The owner does it with an AI assistant.                                                                                            | The assistant interviews the owner, writes the spec and cuts the tickets. Files in the repo give the order of the steps, where to file the results and which terms to use. |
+| App creation            | A new app is generated from a starter template kept in this repo, so it begins with the shared header, theme and data already connected.                                   | One command, run by a developer.                                                                                                       | The repo's instructions for agents apply to the new app from the start. Nothing guides the creation itself.                                                                |
+| Code authoring          | Developers and coding agents build an app's pages from the shared packages. An automatic code check rejects any other UI library, and formatting is fixed on every commit. | The code check and the formatting.                                                                                                     | An instructions file and a step-by-step guide tell an agent to use the shared packages, and to add a missing component there, not in the app.                              |
+| Build and testing       | One command checks everything: code style, types, tests and a production build of every app. GitHub runs the same command on every proposed change.                        | Yes, on every pull request.                                                                                                            | Each spec says where the tests go and what they must prove. A command can judge whether an agent's change reused the shared code.                                          |
+| Pull request approval   | Nothing reaches the main branch except through a pull request whose checks pass. A second AI model reviews it and comments. The repo owner decides when to merge.          | The checks and the AI review. No human approval is required while there is one contributor; with more than one, a person must approve. | The second model works from a written brief in the repo: what to read, what to look for and how to grade each finding.                                                     |
+| Library release         | The shared packages can also be published as versioned libraries for apps outside this repo. No package registry is set up, so nothing has been published.                 | Yes, once a registry exists.                                                                                                           | The terms are defined for agents, and a rule tells them a library change needs a release note.                                                                             |
+| Deployment              | A developer runs one command on their own machine to build one app and deploy it to the workspace. Merging a change deploys nothing.                                       | No. A workflow that deploys after each merge is possible, and not built.                                                               | None, on purpose: agents do not handle sign-in details, and when to deploy is a person's decision.                                                                         |
+| Rollback                | One command puts an app back on its last good build without rebuilding, and flags the bad build so it cannot be deployed again by accident.                                | No. A person runs it. Running it automatically when a deploy fails is possible, and not built.                                         | The terms are defined for agents. Nothing tells an agent when to roll back.                                                                                                |
+| Monitoring and alerting | Nothing. The deploy command confirms that the app started. Nobody is told if it breaks later.                                                                              | No.                                                                                                                                    | None.                                                                                                                                                                      |
+| Upkeep                  | Dependencies and tool versions are updated by hand.                                                                                                                        | No. An update bot such as Dependabot could open the update pull requests; none is set up.                                              | The AI reviewer checks that the docs kept up with a change. The rules themselves are edited by hand.                                                                       |
 
 The headings below give the detail for each step, with the commands and file
 names, and link to the fuller sections of this README. The gaps are collected
@@ -312,9 +312,15 @@ too.
   missed. Before a pull request is opened, the workflow
   (`docs/agents/workflow.md`) also has a second model review the whole branch against the spec, and it holds that
   a `blocker` or `major` finding is never dismissed without the owner's word.
-- **No human approval is required.** The repo has one maintainer, and GitHub
-  does not let an author approve their own pull request. Merging is the
+- **No human approval is required yet.** The repo has one maintainer, and
+  GitHub does not let an author approve their own pull request. Merging is the
   owner's decision.
+- **With more than one contributor, a human approval is required to merge.**
+  That is the rule from the day a second person contributes: branch protection
+  on `main` is changed to require one approving review from someone other than
+  the author, on top of the passing checks. The AI review stays a second
+  opinion and never counts as the approval. The setting is one number in the
+  repo's branch protection, and it is 0 today.
 - **Not handled:** there is no `CODEOWNERS` file and no rule for who reviews a
   change to a shared library ([Ownership](#ownership)). A pull request that a
   workflow or a bot opens gets no checks, or no review, without a person's
@@ -356,6 +362,16 @@ workspace with their own Databricks CLI profile ([Deploying](#deploying)).
   profile, host, user and app URL, so an agent that is given a profile name
   can run it and its report can be pasted into a public issue. When to deploy,
   and which apps, is a person's decision.
+- **Continuous delivery is possible, if wanted.** A GitHub Actions workflow
+  that runs after a merge to `main` could call the same `deploy:app` command
+  for each app whose build changed. Nothing in the design prevents it: the
+  build needs no credentials, every build has a build hash to compare with
+  what is running, and the command already fails unless the app ends up
+  running. It is not built, and it needs two things first: a way for the
+  workflow to sign in to the workspace, and deploy state that is not tied to
+  one person ([Deploys from CI](#2-deploys-from-ci)). Deploying by hand after a
+  merge stays a valid choice, for example where a release needs a person's
+  go-ahead.
 - **Not handled:** deploys from CI, a deploy identity other than a person,
   environments and promotion, and a view of what each app is running
   ([steps 1 to 3](#1-shared-deploy-state-and-a-what-is-deployed-command)).
@@ -368,6 +384,21 @@ again by accident ([Rolling an app back](#rolling-an-app-back)). `main` is not
 changed: the fix or revert still goes through a pull request. Marks belong to
 the user who made them, and a rollback restores code only
 ([Rollback and data](#rollback-and-data)).
+
+- **Automatic rollback when a deploy fails is possible, and partly there
+  already.** In the one failure tried, a server that exits at startup, the
+  platform kept the previous deployment active, so the app never left its
+  last good build ([The recorded live run](#the-recorded-live-run)). What is
+  left to a person is running `rollback:app` afterwards, which marks the
+  failed build bad so that it cannot be deployed again, and starts the app if
+  it is stopped. A deploy script or workflow could do that itself: `deploy:app`
+  exits with an error whenever the new deployment is not active and running,
+  and that exit is the trigger. It is not built. A failure during install or
+  build was not tried, so whether the previous deployment stays active then is
+  not known.
+- **A deploy that succeeds and is still broken is a different case.** Nothing
+  detects it, so nothing could roll it back. That needs a check of the running
+  app first ([Post-deploy verification](#post-deploy-verification)).
 
 - **AI rules and context.** The glossary defines mark, target, guard and
   rollback deployment, and the command ends by saying that the fix still has
@@ -395,8 +426,18 @@ Nothing in this repo monitors a running app, and nothing alerts anyone.
 
 Dependencies are raised by hand, and so are the pnpm version the repo pins and
 the Node version CI uses. AppKit is on one exact version across the apps and the
-template. Nothing opens update pull requests
-([Dependency upkeep](#dependency-upkeep)).
+template. Nothing opens update pull requests.
+
+- **An update bot could take this over.** Dependabot or Renovate can open a
+  pull request for each outdated dependency, GitHub Action and tool version,
+  and the pre-merge checks then say whether the update is safe to merge. It is
+  not set up and was not tried. Three things in this repo need handling first,
+  listed under [Dependency upkeep](#dependency-upkeep): a bot's change to a
+  shared library needs a changeset, the AI review skips Dependabot's pull
+  requests, and each app keeps its own copy of the dependency overrides.
+- **Still a person's work either way:** an AppKit upgrade across every app,
+  which can need code changes, and bringing an app up to date with the
+  template ([Template drift](#template-drift)).
 
 - **AI rules and context.** Docs are kept up by rule, not by a check: a change
   to how the parts fit updates the architecture doc in the same pull request,
@@ -1917,7 +1958,9 @@ need to settle:
 
 Nothing says who approves a change to a shared library that every app compiles
 in, or who may deploy or roll back which app. The repo has no `CODEOWNERS`
-file, and `main` requires a passing check but no approval. With one maintainer
+file, and `main` requires a passing check but no approval. Once there is more
+than one contributor, a human approval is required to merge
+([Pull request approval](#pull-request-approval)). With one maintainer
 neither would mean much; with several teams they are the first thing to decide,
 and the answers shape steps 1 and 2.
 
@@ -1932,8 +1975,15 @@ from step 1 would: each build records its commit in `build-info.json`.
 
 AppKit is pinned to one exact version in both apps, the template and, as a
 range of that minor, the UI library's peer. Nothing opens update pull requests,
-and an AppKit upgrade across every app at once has not been rehearsed. Three
-things an update bot would meet here:
+and an AppKit upgrade across every app at once has not been rehearsed.
+
+An update bot is the usual answer. Dependabot is built into GitHub and is
+turned on with one file, `.github/dependabot.yml`; Renovate does the same job
+with more control over grouping and scheduling. Either can cover the npm
+packages, the GitHub Actions the workflows use, and grouped updates so that
+AppKit moves in every app in one pull request. Neither was tried here, so
+whether each handles this workspace's pnpm version and its `overrides` is not
+known. Three things an update bot would meet here:
 
 - A pull request that changes a library needs a changeset
   ([Changing a library](#changing-a-library)), so a bot's would fail the check
@@ -1959,7 +2009,9 @@ work.
 
 `deploy:app` reports that the app is running, and no more. A build that starts
 but serves a broken page is found by a person. A smoke check after each deploy
-that calls `rollback:app` when it fails would close that gap. It would have to
+that calls `rollback:app` when it fails would close that gap, and would extend
+automatic rollback from a deploy that fails to a deploy that succeeds and is
+broken. It would have to
 run only straight after a deploy: on Free Edition an app stops 24 hours after
 one, and a check on a timer would read that as a failure. The page sits behind
 workspace sign-in, so the check also needs an identity that may open the app.

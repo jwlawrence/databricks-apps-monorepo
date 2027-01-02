@@ -74,7 +74,9 @@ skip or merge steps unless they ask.
      (`gh pr edit --add-label re-review`) to run the review again. Repeat
      until none is open.
    - Finish with a comment on the pull request that lists each finding and
-     its resolution. The owner decides when to merge.
+     its resolution. The owner decides when to merge. Once the repo has more
+     than one contributor, a merge also needs an approving review from a
+     person other than the author; the AI reviews do not count as one.
 
 ## Sessions and context
 
