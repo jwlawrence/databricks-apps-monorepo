@@ -102,9 +102,9 @@ and suggest a handoff.
 
 | Role                   | Does                                                 | Default                                    |
 | ---------------------- | ---------------------------------------------------- | ------------------------------------------ |
-| Main session           | Grilling, spec, design round, tickets, merging, docs | The strongest general model (Claude Opus)  |
+| Main session           | Grilling, spec, design round, tickets, merging, docs | Claude Opus                                |
 | Ticket implementation  | One ticket each, in its own worktree                 | `ticket-implementer` agent (Claude Sonnet) |
-| Reviewer of the branch | Hard calls while planning, and the review in step 6  | A stronger model than the main session     |
+| Reviewer of the branch | Hard calls while planning, and the review in step 6  | A stronger model, where one is available   |
 | External reviewer      | The review in step 9                                 | A model from another vendor, in CI         |
 
 - Do not implement tickets in the main session unless the owner asks.
@@ -116,7 +116,8 @@ and suggest a handoff.
 
 - **One branch per spec**, cut from `main`: `spec/<short-name>`.
 - **One worktree and one branch per ticket**, cut from the spec branch:
-  `spec/<short-name>/<ticket-id>-<slug>`. Tickets with no blocker between them
+  `spec/<short-name>--<ticket-id>-<slug>`. Not `spec/<short-name>/...`: git
+  cannot create a branch under the name of an existing branch. Tickets with no blocker between them
   can run at the same time.
 - When a ticket is done and its checks pass, merge it into the spec branch and
   remove its worktree. Cut dependent tickets from the updated spec branch.
@@ -144,7 +145,9 @@ and suggest a handoff.
   and app builds). CI runs the same command.
 - **A change to a shared library** (`packages/*`) needs a changeset in the
   same pull request: `pnpm changeset`, or `pnpm changeset --empty` when no
-  release is needed.
+  release is needed. The first form asks questions in the terminal; an agent
+  that cannot answer them writes the file in `.changeset/` by hand, in the
+  same format as the ones there.
 - Use pnpm only, never npm or yarn.
 
 ## Documentation
